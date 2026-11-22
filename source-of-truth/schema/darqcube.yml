@@ -176,13 +176,39 @@ nodes:
         optional: true
         description: Dedicated NetFlow port for an exporter behind NAT. Within FLOW_DEDICATED_FIRST..LAST.
 
-      # Which of this device's alerts should start an AI investigation: DATA for a connected platform to read
-      # (e.g. AgenticOps's alert policy). Since 2.0.0 the stack routes nothing on it: every alert goes to every
-      # receiver (docs/how-to/auto-investigate.md).
+      # How a connected platform handles this device's alerts: DATA for it to read (e.g. AgenticOps's alert
+      # policy). The stack routes nothing on it: every alert goes to every receiver (docs/how-to/auto-investigate.md).
+      # Two questions: which faults count (the two lists; empty: every interface, every protocol) and who
+      # investigates one that counts (alert_handling; unset: the platform's default, manual for AgenticOps).
+      - name: alert_handling
+        kind: Dropdown
+        optional: true
+        description: For a connected platform - auto (investigated at once), manual (an incident for people) or off (no incident). Unset - the platform's default.
+        choices:
+          - name: auto
+            label: Auto
+            description: A fault that counts is investigated at once.
+          - name: manual
+            label: Manual
+            description: A fault that counts opens an incident; people investigate it.
+          - name: "off"
+            label: "Off"
+            description: No incident; the stack's own dashboards and receiver still show the alert.
+      - name: alert_interfaces
+        kind: Text
+        optional: true
+        description: Which interfaces' faults count - comma-separated ifName patterns (regex, whole name), e.g. Tu.*, Et0/1. Empty - every interface.
+      - name: alert_protocols
+        kind: Text
+        optional: true
+        description: Which routing protocols' faults count - comma-separated bgp, ospf, isis, eigrp, rip. Empty - every one watched.
+
+      # 1.x and 2.0-2.2: read by a platform only where the three above are unset (auto_investigate on: auto with
+      # these lists). Removed in the next MAJOR.
       - name: auto_investigate
         kind: Boolean
         default_value: false
-        description: For a connected platform - alerts on this device should start an AI investigation. Not routed here.
+        description: Deprecated (use alert_handling) - read only where alert_handling is unset.
       - name: auto_investigate_interfaces
         kind: Text
         optional: true

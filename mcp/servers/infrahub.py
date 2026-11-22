@@ -22,6 +22,9 @@ _DEVICE_FIELDS = """
   environment { value }
   status { value }
   telemetry_mode { value }
+  alert_handling { value }
+  alert_interfaces { value }
+  alert_protocols { value }
   auto_investigate { value }
   auto_investigate_interfaces { value }
   auto_investigate_protocols { value }
@@ -58,8 +61,9 @@ def list_devices() -> dict:
     """List every network device in the source of truth.
 
     Returns each device's name, role, platform, management address, environment,
-    status, site and tags, and its auto_investigate data (which of its alerts
-    should start an investigation: for a connected platform to decide with).
+    status, site and tags, and how a connected platform should handle its alerts
+    (alert_handling: auto, manual or off; alert_interfaces and alert_protocols:
+    which faults count), for the platform to decide with.
     """
     data = _query("{ NetworkDevice { edges { node { %s } } } }" % _DEVICE_FIELDS)
     devices = _devices(data["NetworkDevice"]["edges"])

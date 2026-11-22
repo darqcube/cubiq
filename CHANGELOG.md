@@ -10,6 +10,12 @@ A platform that depends on a feature names the version it needs (for example: th
 
 ## Unreleased
 
+- **How a platform handles a device's alerts: `alert_handling`, `alert_interfaces`, `alert_protocols`** on Device.
+  Two questions: which faults count (the two lists; empty: every interface, every protocol) and who investigates one
+  that counts (`auto`, `manual` or `off`; unset: the platform's default). Returned by `get_device` and `list_devices`;
+  still routed nowhere by the stack. `auto_investigate` and its two lists are deprecated: a platform reads them only
+  where `alert_handling` is unset; they leave the schema in the next MAJOR. Guide: `docs/how-to/auto-investigate.md`.
+  MINOR.
 - **OSPF: no alert for a neighbour caught before its first hello.** A poll that catches an OSPF neighbour before it
   has a router id reports it as `0.0.0.0` in state down, a series of its own beside the neighbour's real one. After a
   host's sleep, four routers' `0.0.0.0` rows stayed down for 2.5 minutes while the adjacency was full, and each raised
