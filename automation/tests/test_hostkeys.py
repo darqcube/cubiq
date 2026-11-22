@@ -223,3 +223,11 @@ def test_seed_keeps_pinned_keys_the_yaml_leaves_out(seed):
 def test_keys_set_in_the_yaml_still_win(seed):
     node = _seed_device(seed, {"name": "cr2", "role": "edge", "ssh_host_keys": "ssh-ed25519 NEW"})
     assert node.ssh_host_keys.value == "ssh-ed25519 NEW"
+
+
+def test_a_stale_learned_key_does_not_refuse_keys_infrahub_pins():
+    """A redeployed lab: the router's keys match Infrahub's pins, pyATS's learned file still holds the old key. The
+    pinned device never reads the learned file, so nothing to refuse."""
+    assert hostkeys.decide("cr2", [key(seed=9)], [key(seed=9)], [key(seed=1)], replace=False)[0] == "unchanged"
+    action, _ = hostkeys.decide("cr2", [key(seed=5)], [key(seed=9)], [key(seed=1)], replace=False)
+    assert action == "refused", "a key Infrahub does not pin is still refused"

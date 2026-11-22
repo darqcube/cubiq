@@ -172,7 +172,9 @@ def decide(device: str, scanned: list[Key], pinned: list[Key], seen: list[Key],
             return "refused", (f"{', '.join(bad)} differs from the key pinned in Infrahub. "
                                f"Check the device's fingerprint on its console; if it was "
                                f"re-keyed on purpose, re-run with --replace")
-        if bad := conflicts(scanned, seen):
+        # The learned key counts only for a device with no pins: a pinned device's sessions read Infrahub's keys,
+        # never the learned file, so after a redeploy its stale learned key must not refuse keys Infrahub confirms.
+        if not pinned and (bad := conflicts(scanned, seen)):
             return "refused", (f"{', '.join(bad)} differs from the key learned on first "
                                f"connect. Verify on the console, then --replace")
     if sorted(scanned) == sorted(pinned):

@@ -15,6 +15,9 @@ A platform that depends on a feature names the version it needs (for example: th
   host's sleep, four routers' `0.0.0.0` rows stayed down for 2.5 minutes while the adjacency was full, and each raised
   `OSPFNeighborDown`. `ospf:neighbor:down` now ignores a down row while the same neighbour address has a full or
   two-way row (`tests/ospf.test.yml`, router4). PATCH.
+- **Host keys: Infrahub's pins win over a stale learned key.** `make pin-host-keys` refused a device whose keys matched
+  the ones pinned in Infrahub because pyATS's learned file still held its old key (after the devices were redeployed).
+  A pinned device's sessions never read the learned file, so it now counts only for a device with no pins. PATCH.
 
 ## 2.2.0 (2026-11-21)
 
