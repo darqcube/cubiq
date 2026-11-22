@@ -20,6 +20,11 @@ tests:
       # together. That is DeviceNotReporting's, never an OSPF alert.
       - {series: 'ospf_neighbor_state{device="router3",neighbor="10.0.0.9",router_id="10.255.0.9",job="telegraf"}', values: '8x4 stale'}
       - {series: 'interface_oper_status{device="router3",ifName="Gi1",job="telegraf"}', values: '1x4 stale'}
+      # router4's first poll after a sleep catches its neighbour before a hello: router id 0.0.0.0, state down (1),
+      # a series of its own from minute 5 to 9; the real row is full from minute 6. One adjacency, healthy: no alert.
+      - {series: 'ospf_neighbor_state{device="router4",neighbor="10.0.0.13",router_id="0.0.0.0",job="telegraf"}', values: '_x5 1x4 stale'}
+      - {series: 'ospf_neighbor_state{device="router4",neighbor="10.0.0.13",router_id="10.255.0.13",job="telegraf"}', values: '_x6 8x13'}
+      - {series: 'interface_oper_status{device="router4",ifName="Gi1",job="telegraf"}', values: '1x19'}
       # switch1 sees a non-designated neighbour at two-way, steadily: healthy.
       - {series: 'ospf_neighbor_state{device="switch1",neighbor="10.0.1.3",router_id="10.255.1.3",job="telegraf"}', values: '4x19'}
     promql_expr_test:

@@ -67,9 +67,16 @@ groups:
       # router's table now (a dead adjacency is removed, not marked down). Gone ones carry state 0. "Gone" only while
       # the router still answers SNMP (its interfaces report): a router that went silent, or a polling gap, is
       # DeviceNotReporting's, never an OSPF outage (1.4.2: a 4-minute polling gap raised OSPFNeighborDown everywhere).
+      # A down row is not an outage while the same neighbour address has a full or two-way row: a poll that catches a
+      # neighbour before its first hello reports router id 0.0.0.0, a series of its own beside the real one (after a
+      # host's sleep, four routers' 0.0.0.0 rows stayed down for 2.5 minutes while the adjacency was full).
       - record: ospf:neighbor:down
         expr: |
-          (ospf_neighbor_state != 8 and ospf_neighbor_state != 4)
+          (
+            (ospf_neighbor_state != 8 and ospf_neighbor_state != 4)
+              unless on (device, neighbor)
+            (ospf_neighbor_state == 8 or ospf_neighbor_state == 4)
+          )
             or
           (
             (max_over_time(ospf_neighbor_state[1h]) unless on (device, neighbor) ospf_neighbor_state)

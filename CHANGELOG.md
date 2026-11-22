@@ -8,6 +8,14 @@ Versions are git tags `vMAJOR.MINOR.PATCH` on `main`, newest first here.
 
 A platform that depends on a feature names the version it needs (for example: the execute scope needs 2.0.0 or later).
 
+## Unreleased
+
+- **OSPF: no alert for a neighbour caught before its first hello.** A poll that catches an OSPF neighbour before it
+  has a router id reports it as `0.0.0.0` in state down, a series of its own beside the neighbour's real one. After a
+  host's sleep, four routers' `0.0.0.0` rows stayed down for 2.5 minutes while the adjacency was full, and each raised
+  `OSPFNeighborDown`. `ospf:neighbor:down` now ignores a down row while the same neighbour address has a full or
+  two-way row (`tests/ospf.test.yml`, router4). PATCH.
+
 ## 2.2.0 (2026-11-21)
 
 **Device groups from Infrahub, and a fault right after a silence never held back.** Backward compatible with
