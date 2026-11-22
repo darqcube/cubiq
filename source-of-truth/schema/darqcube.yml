@@ -183,7 +183,7 @@ nodes:
       - name: alert_handling
         kind: Dropdown
         optional: true
-        description: For a connected platform - auto (investigated at once), manual (an incident for people) or off (no incident). Unset - the platform's default.
+        description: For a connected platform - auto, manual (an incident for people) or off. Unset - the platform's default.
         choices:
           - name: auto
             label: Auto
@@ -197,11 +197,11 @@ nodes:
       - name: alert_interfaces
         kind: Text
         optional: true
-        description: Which interfaces' faults count - comma-separated ifName patterns (regex, whole name), e.g. Tu.*, Et0/1. Empty - every interface.
+        description: Interfaces whose faults count - comma-separated ifName patterns (whole name), e.g. Tu.*, Et0/1. Empty - all.
       - name: alert_protocols
         kind: Text
         optional: true
-        description: Which routing protocols' faults count - comma-separated bgp, ospf, isis, eigrp, rip. Empty - every one watched.
+        description: Protocols whose faults count - comma-separated bgp, ospf, isis, eigrp, rip. Empty - every one watched.
 
       # 1.x and 2.0-2.2: read by a platform only where the three above are unset (auto_investigate on: auto with
       # these lists). Removed in the next MAJOR.
