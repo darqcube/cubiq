@@ -14,7 +14,7 @@ answers two questions:
 |---|---|---|---|
 | `alert_interfaces` | Which interfaces' faults count? | comma-separated `ifName` patterns, e.g. `Tu.*, Et0/1` | every interface |
 | `alert_protocols` | Which routing protocols' faults count? | comma-separated: `bgp`, `ospf`, `isis`, `eigrp`, `rip` | every protocol the stack watches |
-| `alert_handling` | Who investigates a fault that counts? | **auto**: investigated at once · **manual**: an incident for people · **off**: no incident | the platform's default (AgenticOps: manual) |
+| `alert_handling` | Who investigates a fault that counts? | **auto**: investigated at once · **manual**: people are told and investigate · **off**: the platform takes no action | the platform's default |
 
 A fault outside the two lists does not count: the platform records it, nothing
 more. Use the lists to keep ordinary events out of a queue: an access port goes

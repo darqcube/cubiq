@@ -70,50 +70,50 @@ def test_learned_keys_are_found_by_device_name_even_hashed(tmp_path):
     """Debian hashes known_hosts names; the learned file must still be read."""
     kh = tmp_path / "known_hosts"
     a, b = key(seed=1), key(seed=2)
-    kh.write_text(f"{hashed('cr2')} {a[0]} {a[1]}\ncr1 {b[0]} {b[1]}\n")
-    assert hostkeys.learned("cr2", kh) == [a]
-    assert hostkeys.learned("cr1", kh) == [b]
-    assert hostkeys.learned("dr1", kh) == []
-    assert hostkeys.learned("dr1", tmp_path / "missing") == []
+    kh.write_text(f"{hashed('router2')} {a[0]} {a[1]}\nrouter1 {b[0]} {b[1]}\n")
+    assert hostkeys.learned("router2", kh) == [a]
+    assert hostkeys.learned("router1", kh) == [b]
+    assert hostkeys.learned("router3", kh) == []
+    assert hostkeys.learned("router3", tmp_path / "missing") == []
 
 
 # --- deciding whether to pin -------------------------------------------------
 
 def test_first_sight_is_pinned_and_says_to_verify():
-    action, reason = hostkeys.decide("cr2", [key()], [], [], replace=False)
+    action, reason = hostkeys.decide("router2", [key()], [], [], replace=False)
     assert action == "pin" and "verify" in reason
 
 
 def test_a_key_matching_the_learned_one_is_pinned():
-    action, reason = hostkeys.decide("cr2", [key()], [], [key()], replace=False)
+    action, reason = hostkeys.decide("router2", [key()], [], [key()], replace=False)
     assert action == "pin" and "learned" in reason
 
 
 def test_a_key_differing_from_infrahub_is_refused():
     """The case pinning exists for: an impostor, or an unannounced re-key."""
-    action, reason = hostkeys.decide("cr2", [key(seed=9)], [key(seed=1)], [], replace=False)
+    action, reason = hostkeys.decide("router2", [key(seed=9)], [key(seed=1)], [], replace=False)
     assert action == "refused" and "Infrahub" in reason and "--replace" in reason
 
 
 def test_a_key_differing_from_the_learned_one_is_refused():
-    action, _ = hostkeys.decide("cr2", [key(seed=9)], [], [key(seed=1)], replace=False)
+    action, _ = hostkeys.decide("router2", [key(seed=9)], [], [key(seed=1)], replace=False)
     assert action == "refused"
 
 
 def test_replace_accepts_a_verified_re_key():
-    action, _ = hostkeys.decide("cr2", [key(seed=9)], [key(seed=1)], [key(seed=1)], replace=True)
+    action, _ = hostkeys.decide("router2", [key(seed=9)], [key(seed=1)], [key(seed=1)], replace=True)
     assert action == "pin"
 
 
 def test_an_extra_key_type_is_not_a_conflict():
     """Pinned ed25519 only (from the YAML); the device also offers RSA."""
-    action, _ = hostkeys.decide("cr2", [key(), key("ssh-rsa", 2)], [key()], [], replace=False)
+    action, _ = hostkeys.decide("router2", [key(), key("ssh-rsa", 2)], [key()], [], replace=False)
     assert action == "pin"
 
 
 def test_same_keys_are_unchanged_and_unreachable_fails():
-    assert hostkeys.decide("cr2", [key()], [key()], [], False)[0] == "unchanged"
-    assert hostkeys.decide("cr2", [], [], [], False)[0] == "failed"
+    assert hostkeys.decide("router2", [key()], [key()], [], False)[0] == "unchanged"
+    assert hostkeys.decide("router2", [], [], [], False)[0] == "failed"
 
 
 # --- the files each SSH client checks against --------------------------------
@@ -121,10 +121,10 @@ def test_same_keys_are_unchanged_and_unreachable_fails():
 def test_trust_file_holds_exactly_the_pinned_keys(tmp_path, monkeypatch):
     monkeypatch.setattr(hostkeys, "TRUST_DIR", tmp_path / "trust")
     keys = [key(), key("ssh-rsa", 2)]
-    path = hostkeys.trust_file("cr2.ssh", keys, ["cr2"])
-    assert path.read_text() == "".join(f"cr2 {k} {b}\n" for k, b in keys)
+    path = hostkeys.trust_file("router2.ssh", keys, ["router2"])
+    assert path.read_text() == "".join(f"router2 {k} {b}\n" for k, b in keys)
     assert (tmp_path / "trust").stat().st_mode & 0o777 == 0o700
-    assert hostkeys.trust_file("cr2.ssh", [], ["cr2"]).read_text() == ""
+    assert hostkeys.trust_file("router2.ssh", [], ["router2"]).read_text() == ""
 
 
 def test_paramiko_looks_up_by_address_and_brackets_other_ports():
@@ -135,9 +135,9 @@ def test_paramiko_looks_up_by_address_and_brackets_other_ports():
 def test_pyats_with_pinned_keys_checks_strictly_and_learns_nothing():
     from automation.pyats import testbed
 
-    opts = testbed.ssh_options("cr2", "/tmp/darqcube-hostkeys/cr2.ssh")
+    opts = testbed.ssh_options("router2", "/tmp/darqcube-hostkeys/router2.ssh")
     assert "StrictHostKeyChecking=yes" in opts and "accept-new" not in opts
-    assert "UserKnownHostsFile=/tmp/darqcube-hostkeys/cr2.ssh" in opts
+    assert "UserKnownHostsFile=/tmp/darqcube-hostkeys/router2.ssh" in opts
     assert testbed.KNOWN_HOSTS not in opts
     assert "GlobalKnownHostsFile=/dev/null" in opts
 
@@ -156,20 +156,20 @@ def _host(name, value, monkeypatch, tmp_path):
 
 
 def test_netmiko_checks_pinned_keys(monkeypatch, tmp_path):
-    host = _host("cr2", hostkeys.render([key()]), monkeypatch, tmp_path)
+    host = _host("router2", hostkeys.render([key()]), monkeypatch, tmp_path)
     extras = host.connection_options["netmiko"].extras
     assert extras["ssh_strict"] is True and extras["system_host_keys"] is False
     assert Path(extras["alt_key_file"]).read_text().startswith("192.0.2.10 ssh-ed25519 ")
 
 
 def test_netmiko_unchanged_when_nothing_is_pinned(monkeypatch, tmp_path):
-    host = _host("cr2", None, monkeypatch, tmp_path)
+    host = _host("router2", None, monkeypatch, tmp_path)
     assert host.connection_options == {} and host.data["ssh_host_keys"] == []
 
 
 def test_a_broken_pin_fails_closed(monkeypatch, tmp_path):
     """No keys trusted, not 'any key accepted'."""
-    host = _host("cr2", "ssh-ed25519 garbage!", monkeypatch, tmp_path)
+    host = _host("router2", "ssh-ed25519 garbage!", monkeypatch, tmp_path)
     assert host.data["ssh_host_keys_error"]
     extras = host.connection_options["netmiko"].extras
     assert extras["ssh_strict"] is True and Path(extras["alt_key_file"]).read_text() == ""
@@ -208,26 +208,26 @@ def _seed_device(seed, rec):
     sections = {s: [] for s, _ in seed.SECTIONS}
     sections["devices"] = [("f.yml", rec)]
     existing = {kind: {} for _, kind in seed.SECTIONS}
-    existing["NetworkDevice"]["cr2"] = node
+    existing["NetworkDevice"]["router2"] = node
     seed.apply(None, sections, views, existing, {})
     return node
 
 
 def test_seed_keeps_pinned_keys_the_yaml_leaves_out(seed):
     """Otherwise every `make seed` would silently un-pin the fleet."""
-    node = _seed_device(seed, {"name": "cr2", "role": "edge"})
+    node = _seed_device(seed, {"name": "router2", "role": "edge"})
     assert node.ssh_host_keys.value == "ssh-ed25519 PINNED"
     assert node.role.value == "edge"
 
 
 def test_keys_set_in_the_yaml_still_win(seed):
-    node = _seed_device(seed, {"name": "cr2", "role": "edge", "ssh_host_keys": "ssh-ed25519 NEW"})
+    node = _seed_device(seed, {"name": "router2", "role": "edge", "ssh_host_keys": "ssh-ed25519 NEW"})
     assert node.ssh_host_keys.value == "ssh-ed25519 NEW"
 
 
 def test_a_stale_learned_key_does_not_refuse_keys_infrahub_pins():
-    """A redeployed lab: the router's keys match Infrahub's pins, pyATS's learned file still holds the old key. The
+    """Redeployed devices: the router's keys match Infrahub's pins, pyATS's learned file still holds the old key. The
     pinned device never reads the learned file, so nothing to refuse."""
-    assert hostkeys.decide("cr2", [key(seed=9)], [key(seed=9)], [key(seed=1)], replace=False)[0] == "unchanged"
-    action, _ = hostkeys.decide("cr2", [key(seed=5)], [key(seed=9)], [key(seed=1)], replace=False)
+    assert hostkeys.decide("router2", [key(seed=9)], [key(seed=9)], [key(seed=1)], replace=False)[0] == "unchanged"
+    action, _ = hostkeys.decide("router2", [key(seed=5)], [key(seed=9)], [key(seed=1)], replace=False)
     assert action == "refused", "a key Infrahub does not pin is still refused"
