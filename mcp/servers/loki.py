@@ -5,6 +5,7 @@ import os
 import time
 
 from common import Backend, build, duration, identifier, limit, literal
+from logtime import utc_text
 
 api = Backend(os.environ.get("LOKI_URL", "http://loki:3100"))
 mcp = build("loki")
@@ -37,6 +38,7 @@ def _range(window: str, count: int, selector: str, term: str | None = None):
             entries.append(
                 {
                     "time": int(ts) // 1_000_000_000,
+                    "time_utc": utc_text(int(ts) // 1_000_000_000),
                     "device": labels.get("device"),
                     "severity": labels.get("severity"),
                     "message": line,
@@ -50,7 +52,7 @@ def _range(window: str, count: int, selector: str, term: str | None = None):
 def search_device_logs(
     device: str, term: str | None = None, window: str = "1h", max_results: int | None = None
 ) -> dict:
-    """Search one device's syslog.
+    """Search one device's syslog. Each line has "time" (Unix seconds) and "time_utc" (readable): quote time_utc.
 
     Args:
         device: the device name as labelled in the source of truth.

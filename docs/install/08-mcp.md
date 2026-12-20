@@ -75,6 +75,16 @@ password is hashed, or a community exists, can still be judged.
   routing data that troubleshooting needs.
 - **Tests:** `automation/tests/test_redact.py` (no stack needed).
 
+## Log times an AI can quote
+
+Every line from `mcp-loki` (`search_device_logs`, `get_recent_errors`) carries
+`time` (Unix seconds, for sorting and arithmetic) and `time_utc` (`2026-12-20
+15:18:50 UTC`, `mcp/logtime.py`). An agent quotes `time_utc` as given: a model
+converting Unix seconds itself gets the hour or the date wrong often enough to
+mislead an audit.
+
+- **Tests:** `automation/tests/test_logtime.py` (no stack needed).
+
 ## The change tools
 
 `stage_device_change`, `commit_device_change`, `rollback_device_change` and
