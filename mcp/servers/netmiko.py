@@ -22,6 +22,7 @@ from datetime import datetime, timezone
 from mcp.server.fastmcp import Context
 
 from common import Backend, build, caller, identifier, require_scope
+from redact import mask_secrets
 
 # 300s: a config push is four sequential device commands — fetch the running
 # config, snapshot state, push, snapshot again — and fetching a large config
@@ -40,16 +41,21 @@ CHANGE_ID = re.compile(r"^[0-9a-f]{4}-[0-9a-f]{4}$")
 def get_device_config(device: str) -> dict:
     """Fetch the running configuration of a device.
 
+    Password, secret, key and SNMP community values are replaced with <hidden>; their keywords stay
+    (e.g. `secret 9 <hidden>`), so how a password is stored can still be judged. Never guess a hidden value.
+
     Args:
         device: the device name as it appears in the source of truth.
     """
     identifier(device, "device")
     result = api.get(f"/device/{device}/config")
+    config, hidden = mask_secrets(result["config"])
     return {
         "device": device,
         "platform": result["platform"],
         "lines": result["lines"],
-        "config": result["config"],
+        "config": config,
+        "secrets_hidden": hidden,
     }
 
 

@@ -58,6 +58,23 @@ it.
 
 A test enforces this by inspecting every tool signature.
 
+## Secrets never leave through a configuration
+
+`get_device_config` on `mcp-netmiko` replaces every password, secret, key, SNMP
+community and NHRP key value with `<hidden>` (`mcp/redact.py`), and says how many
+in `secrets_hidden`. The keyword stays: `secret 9 <hidden>`, `password
+irreversible-cipher <hidden>`, `snmp-server community <hidden> RO`, so whether a
+password is hashed, or a community exists, can still be judged.
+
+- **Why here, not in the AI platform:** an agent quotes its evidence, and a prompt
+  asking it not to quote a hash does not hold every time. Masked at the source, a
+  value cannot reach any agent, chat or log.
+- **The automation API keeps the real configuration:** the change tools' digest
+  check compares it.
+- **Not masked:** BGP communities, tunnel keys and NHRP network ids: they are
+  routing data that troubleshooting needs.
+- **Tests:** `automation/tests/test_redact.py` (no stack needed).
+
 ## The change tools
 
 `stage_device_change`, `commit_device_change`, `rollback_device_change` and
