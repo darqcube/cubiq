@@ -142,7 +142,7 @@ with TestClient(APP) as c:
 
     def tools_list():
         names = sorted(t["name"] for t in rpc(c, control, "tools/list", {})["result"]["tools"])
-        want = ["commit_device_change", "get_device_change", "get_device_config", "get_device_state",
+        want = ["check_device_config", "commit_device_change", "get_device_change", "get_device_config", "get_device_state",
                 "rollback_device_change", "stage_device_change", "withdraw_device_change"]
         return names == want and not [n for n in names if "approve" in n or "push" in n], names
     check("tools_are_stage_commit_rollback_withdraw_and_never_approve", tools_list)

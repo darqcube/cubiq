@@ -14,7 +14,7 @@ loses a feature — nothing in the stack depends on them.
 | `mcp-prometheus` | 9002 | Prometheus (and Alertmanager's silences) | 8 |
 | `mcp-loki` | 9003 | Loki | 3 |
 | `mcp-grafana` | 9004 | Grafana | 2 (3 with graphs on) |
-| `mcp-netmiko` | 9005 | automation API | 2 (3 with writes on) |
+| `mcp-netmiko` | 9005 | automation API | 3 (8 with writes on) |
 | `mcp-assurance` | 9006 | automation API | 4 |
 | `mcp-pyats` | 9007 | automation API (pyATS/Genie) | 3 |
 
@@ -74,6 +74,39 @@ password is hashed, or a community exists, can still be judged.
 - **Not masked:** BGP communities, tunnel keys and NHRP network ids: they are
   routing data that troubleshooting needs.
 - **Tests:** `automation/tests/test_redact.py` (no stack needed).
+
+## Whether a line is there: decided by code
+
+`check_device_config` on `mcp-netmiko` answers the question a compliance check
+asks most: is this exact line in this part of the configuration? A model reading
+a whole configuration answers it badly: it takes `switchport port-security
+maximum 2` for `switchport port-security`, and can quote a line the device does
+not have. Here the caller writes the checks (from its own standard) and code
+decides.
+
+- **A check:** an `id` (the caller's, such as a rule id), a `section` and a
+  `kind`. Sections: `global`, `interface <exact name>`, `every <block prefix>`
+  (every `line vty` block; met only if each one meets it). Kinds: `has` (an exact
+  line), `lacks` (no line starts with a prefix), `has_prefix`, `at_least` (a
+  count), `each_has` (every line with a prefix has given words),
+  `number_at_most` (the number after a prefix, with a default when absent).
+- **The answer:** `met`, `not_met` or `error` for each check, with the exact lines
+  that decided it and their line numbers, and the counts. A missing section or a
+  check that cannot be read is an `error`, never a pass; a bad check does not
+  stop the others. At most 100 checks a call, one configuration fetch.
+- **Exact text only:** leading and trailing spaces ignored, case kept, a prefix
+  matches whole words (`logging host` is not `logging hostname-format`). No
+  regular expressions: a caller writes them wrong, a bad one can hang the server,
+  and a reviewer cannot read them.
+- **Not a passthrough:** a check is matched against text the server fetched;
+  nothing a caller sends reaches the device.
+- **On the masked configuration:** a check cannot confirm a secret value (a
+  right guess and a wrong one both read `not_met`), and evidence never carries
+  one.
+- **Both IOS and VRP:** a header at the left margin and its indented lines;
+  `!` and `#` are separators; an IOS banner's text is not configuration.
+- **Read scope:** any authenticated caller, like `get_device_config`.
+- **Tests:** `automation/tests/test_configcheck.py` (no stack needed).
 
 ## Log times an AI can quote
 
@@ -135,7 +168,7 @@ make mcp-check
 
 A real client handshake against each server — initialize, then `tools/list` —
 not just `/healthz`, which answers even when every MCP call is refused. With
-writes off, netmiko lists 2 tools; with writes on, 7.
+writes off, netmiko lists 3 tools; with writes on, 8.
 
 ```bash
 .venv/bin/python -m pytest automation/tests/test_mcp.py automation/tests/test_mcp_transport.py -v
