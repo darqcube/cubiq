@@ -4,6 +4,7 @@ No stack and no devices: the module has no MCP dependency.
 """
 from __future__ import annotations
 
+import json
 import sys
 from pathlib import Path
 
@@ -255,6 +256,49 @@ def test_a_bad_check_does_not_stop_the_others():
 def test_not_a_check_object_is_an_error():
     [result] = run_checks(IOS, ["has hostname"])
     assert result["status"] == "error"
+
+
+# A model corrects a check from the error it gets back: each error shows a whole correct check. The shapes below are
+# the ones a model sent in the field.
+@pytest.mark.parametrize("kind, meant", [
+    ({"has": {"line": "switchport port-security"}}, "has"),
+    ({"has": "switchport port-security"}, "has"),
+    ({"has_prefix": ["UPLINK: "]}, "has_prefix"),
+    ({"lacks": {"prefix": "switchport port-security"}}, "lacks"),
+])
+def test_kind_as_an_object_shows_the_check_written_right(kind, meant):
+    [result] = run_checks(IOS, [{"id": "P3 Et0/3", "section": "interface Ethernet0/3", "kind": kind}])
+    assert result["status"] == "error"
+    assert result["note"].startswith("kind is a word, not an object")
+    shown = json.loads(result["note"].split(": ", 1)[1])
+    assert shown["id"] == "P3 Et0/3" and shown["section"] == "interface Ethernet0/3" and shown["kind"] == meant
+    assert run_checks(IOS, [shown])[0]["status"] != "error"
+
+
+@pytest.mark.parametrize("kind, fields", [
+    ({"has": {"line": "spanning-tree portfast"}}, {"line": "spanning-tree portfast"}),
+    ({"has": "spanning-tree portfast"}, {"line": "spanning-tree portfast"}),
+    ({"has_prefix": ["description USER: "]}, {"prefixes": ["description USER: "]}),
+    # Not one to one (count missing): the kind's own example, never a half-guessed check.
+    ({"at_least": {"prefix": "ntp server"}}, {"prefix": "ntp server", "count": 2}),
+])
+def test_the_shown_check_keeps_the_callers_values_when_they_are_clear(kind, fields):
+    [result] = run_checks(IOS, [{"id": "x", "section": "global", "kind": kind}])
+    shown = json.loads(result["note"].split(": ", 1)[1])
+    assert {k: v for k, v in shown.items() if k not in ("id", "section", "kind")} == fields
+
+
+def test_an_unknown_kind_shows_a_check_that_works():
+    [result] = run_checks(IOS, [{"id": "x", "section": "global", "kind": "contains", "line": "x"}])
+    shown = json.loads(result["note"].split("such as ", 1)[1])
+    assert run_checks(IOS, [shown])[0]["status"] != "error"
+
+
+def test_a_missing_field_shows_the_kind_written_right():
+    [result] = run_checks(IOS, [{"id": "x", "section": "global", "kind": "has", "type": "has"}])
+    assert "unknown: type; missing: line; such as" in result["note"]
+    shown = json.loads(result["note"].split("such as ", 1)[1])
+    assert set(shown) == {"id", "section", "kind", "line"}
 
 
 @pytest.mark.parametrize("config, checks", [

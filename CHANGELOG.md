@@ -17,6 +17,9 @@ A platform that depends on a feature names the version it needs (for example: th
   section is an error, never a pass; run on the masked configuration. For compliance checks a model cannot be trusted
   to make by reading a whole configuration. Read scope; netmiko now lists 3 tools (8 with writes on). Guide:
   `docs/install/08-mcp.md`. MINOR.
+- **`check_device_config`: a bad check's error shows the check written right**, with the caller's own id, section
+  and values where they are clear. A model wrote `kind` as an object (`{"has": {"line": …}}`) and could not
+  correct it from "kind: one of …". PATCH.
 - **How a platform handles a device's alerts: `alert_handling`, `alert_interfaces`, `alert_protocols`** on Device.
   Two questions: which faults count (the two lists; empty: every interface, every protocol) and who investigates one
   that counts (`auto`, `manual` or `off`; unset: the platform's default). Returned by `get_device` and `list_devices`;

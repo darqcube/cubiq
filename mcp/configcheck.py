@@ -32,6 +32,7 @@ server fetches the configuration.
 """
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -47,6 +48,15 @@ FIELDS = {
     "number_at_most": {"prefix", "max", "default"},
 }
 COMMON = {"id", "section", "kind"}
+# Shown in a bad check's error: a model corrects a check from the error it gets back, not from the tool's description.
+EXAMPLES: dict[str, dict[str, Any]] = {
+    "has": {"line": "switchport port-security"},
+    "lacks": {"prefix": "snmp-server community"},
+    "has_prefix": {"prefixes": ["description UPLINK: "]},
+    "at_least": {"prefix": "ntp server", "count": 2},
+    "each_has": {"prefix": "username", "words": ["secret"]},
+    "number_at_most": {"prefix": "switchport port-security maximum", "max": 2, "default": 1},
+}
 MAX_CHECKS = 100
 MAX_TEXT = 200
 SEPARATORS = ("!", "#")
@@ -194,19 +204,48 @@ def _texts(value: Any, name: str) -> list[str]:
     return [_text(v, name) for v in value]
 
 
-def validate(check: Any) -> dict[str, Any]:
-    """The check with its strings stripped, or CheckError naming what is wrong."""
-    if not isinstance(check, dict):
-        raise CheckError("each check: an object")
+def example(check: dict[str, Any], kind: str, fields: dict[str, Any] | None = None) -> str:
+    """A correct check of this kind, with the caller's own id and section where they are text."""
+    shown = {name: check[name] if isinstance(check.get(name), str) else f"<{name}>" for name in ("id", "section")}
+    return json.dumps({**shown, "kind": kind, **(fields or EXAMPLES[kind])})
+
+
+def _nested_fields(kind: str, inner: Any) -> dict[str, Any] | None:
+    """The caller's own values from a kind written as an object, when they map onto the kind's fields one to one."""
+    if isinstance(inner, dict) and set(inner) == FIELDS[kind]:
+        return inner
+    if len(FIELDS[kind]) != 1:
+        return None
+    [name] = FIELDS[kind]
+    wants_list = name in ("prefixes", "words")
+    if wants_list and isinstance(inner, list) or not wants_list and isinstance(inner, str):
+        return {name: inner}
+    return None
+
+
+def _kind_error(check: dict[str, Any]) -> CheckError:
     kind = check.get("kind")
-    if kind not in KINDS:
-        raise CheckError(f"kind: one of {', '.join(KINDS)}")
+    meant = [name for name in kind if name in KINDS] if isinstance(kind, dict) else []
+    if len(meant) == 1:
+        written = example(check, meant[0], _nested_fields(meant[0], kind[meant[0]]))
+        return CheckError(f"kind is a word, not an object; its fields go beside it: {written}")
+    return CheckError(f"kind: one of {', '.join(KINDS)}, such as {example(check, 'has')}")
+
+
+def validate(check: Any) -> dict[str, Any]:
+    """The check with its strings stripped, or CheckError naming what is wrong and showing a correct check."""
+    if not isinstance(check, dict):
+        raise CheckError("each check: an object, such as " + example({}, "has"))
+    kind = check.get("kind")
+    if not isinstance(kind, str) or kind not in KINDS:
+        raise _kind_error(check)
     unknown = set(check) - COMMON - FIELDS[kind]
     missing = (COMMON | FIELDS[kind]) - set(check)
     if unknown or missing:
         raise CheckError(f"{kind} takes id, section, " + ", ".join(sorted(FIELDS[kind]))
                          + (f"; unknown: {', '.join(sorted(unknown))}" if unknown else "")
-                         + (f"; missing: {', '.join(sorted(missing))}" if missing else ""))
+                         + (f"; missing: {', '.join(sorted(missing))}" if missing else "")
+                         + f"; such as {example(check, kind)}")
     clean: dict[str, Any] = {"id": _text(check["id"], "id"), "section": _text(check["section"], "section"), "kind": kind}
     for name in ("line", "prefix"):
         if name in check:

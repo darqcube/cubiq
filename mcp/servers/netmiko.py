@@ -84,6 +84,9 @@ def check_device_config(device: str, checks: list[dict]) -> dict:
                 each_has: `prefix`, `words` (a list), every line that starts with it also has each word
                 number_at_most: `prefix`, `max`, `default`, the number after the prefix is at most max (default when absent)
             Example: {"id": "R1", "section": "interface Ethernet0/1", "kind": "has", "line": "spanning-tree portfast"}
+            `kind` is a word with its fields beside it, never an object. A prefix starts at the line's first word:
+            "description UPLINK: ", never "UPLINK: ". Write each check so that met means the rule is met: has for a
+            line the rule requires, lacks for one it forbids.
     """
     identifier(device, "device")
     result = api.get(f"/device/{device}/config")

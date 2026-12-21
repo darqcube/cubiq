@@ -93,7 +93,9 @@ decides.
 - **The answer:** `met`, `not_met` or `error` for each check, with the exact lines
   that decided it and their line numbers, and the counts. A missing section or a
   check that cannot be read is an `error`, never a pass; a bad check does not
-  stop the others. At most 100 checks a call, one configuration fetch.
+  stop the others; its note shows the check written right (with the caller's
+  own values where they are clear), because a model corrects a check from the
+  error it gets back. At most 100 checks a call, one configuration fetch.
 - **Exact text only:** leading and trailing spaces ignored, case kept, a prefix
   matches whole words (`logging host` is not `logging hostname-format`). No
   regular expressions: a caller writes them wrong, a bad one can hang the server,
