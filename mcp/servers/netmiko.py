@@ -22,6 +22,7 @@ from datetime import datetime, timezone
 from mcp.server.fastmcp import Context
 
 from common import Backend, build, caller, identifier, require_scope
+from configcheck import check_config
 from redact import mask_secrets
 
 # 300s: a config push is four sequential device commands — fetch the running
@@ -55,6 +56,43 @@ def get_device_config(device: str) -> dict:
         "platform": result["platform"],
         "lines": result["lines"],
         "config": config,
+        "secrets_hidden": hidden,
+    }
+
+
+@mcp.tool()
+def check_device_config(device: str, checks: list[dict]) -> dict:
+    """Check a device's running configuration for exact lines, decided by code: whether a line is there is never a guess.
+
+    Each check names a section and a line or prefix; each result is met, not_met or error, with the exact lines that
+    decided it and their line numbers. Quote only those lines as evidence. An error (a missing interface, a check that
+    cannot be read) is neither a pass nor a fail: fix the check or report it as not judged. Text is matched exactly:
+    leading and trailing spaces ignored, case kept, a prefix matches whole words only. A longer line is a different
+    line: `switchport port-security maximum 2` is not `switchport port-security`. Runs on the masked configuration
+    (values shown as <hidden>), so write checks on keywords, never on a secret value.
+
+    Args:
+        device: the device name as it appears in the source of truth.
+        checks: 1 to 100 objects, each with `id` (yours, such as a rule id), `section` and `kind`:
+            section: "global" (top-level lines), "interface <exact name>", or "every <block prefix>" (each block whose
+                header starts with it, such as "every line vty"; met only if every block meets it).
+            kind and its fields:
+                has: `line`, this exact line is in the section
+                lacks: `prefix`, no line starts with it
+                has_prefix: `prefixes` (a list), a line starts with one of them
+                at_least: `prefix`, `count`, at least that many lines start with it
+                each_has: `prefix`, `words` (a list), every line that starts with it also has each word
+                number_at_most: `prefix`, `max`, `default`, the number after the prefix is at most max (default when absent)
+            Example: {"id": "R1", "section": "interface Ethernet0/1", "kind": "has", "line": "spanning-tree portfast"}
+    """
+    identifier(device, "device")
+    result = api.get(f"/device/{device}/config")
+    results, hidden = check_config(result["config"], checks)
+    return {
+        "device": device,
+        "platform": result["platform"],
+        "results": results,
+        "counts": {status: sum(1 for r in results if r["status"] == status) for status in ("met", "not_met", "error")},
         "secrets_hidden": hidden,
     }
 
