@@ -88,6 +88,9 @@ class FakeNornir:
         root.closed += 1
 
 
+CONFIG_ERROR = "^% ?Invalid"
+
+
 @pytest.fixture
 def stub(monkeypatch, tmp_path):
     built = {"count": 0, "instance": None}
@@ -103,7 +106,7 @@ def stub(monkeypatch, tmp_path):
     monkeypatch.setattr(tasks, "platforms", lambda: {
         "ios_xe": {"netmiko_type": "cisco_xe", "textfsm_platform": "cisco_ios",
                    "show_run": "show running-config",
-                   "state_cmd": "show ip interface brief"}})
+                   "state_cmd": "show ip interface brief", "config_error": CONFIG_ERROR}})
     tasks.invalidate_inventory()
     return built
 
@@ -162,6 +165,51 @@ def test_oversized_push_is_refused_before_connecting(stub):
 def test_empty_push_is_refused(stub):
     with pytest.raises(tasks.DeviceError, match="no configuration lines"):
         tasks.put_config("router1", [])
+
+
+# --- a line the device refused ------------------------------------------------
+# Netmiko enters and leaves configuration mode itself and, without an error pattern, never stops: a refused line
+# passed as success, and an `end` halfway down left every line after it failing unnoticed.
+
+def _push_kwargs(monkeypatch, failed: Exception | None = None) -> list[dict]:
+    sent: list[dict] = []
+    original_run = FakeNornir.run
+
+    def run(self, task=None, **kw):
+        if getattr(task, "__name__", "") != "netmiko_send_config":
+            return original_run(self, task, **kw)
+        sent.append(kw)
+        if failed is None:
+            return FakeResult("ok")
+        host = MagicMock(failed=True, exception=failed)
+        return {"router1": host}
+    monkeypatch.setattr(FakeNornir, "run", run)
+    return sent
+
+
+def test_a_push_stops_at_the_platforms_error_pattern(stub, monkeypatch):
+    sent = _push_kwargs(monkeypatch)
+    tasks.put_config("router1", ["interface Lo99", "description test"])
+    assert sent == [{"config_commands": ["interface Lo99", "description test"], "error_pattern": CONFIG_ERROR}]
+
+
+def test_a_refused_line_fails_the_push_and_says_it_may_be_partial(stub, monkeypatch):
+    _push_kwargs(monkeypatch, failed=RuntimeError(
+        "Invalid input detected at command: swichport mode access, matched error: % Invalid input detected"))
+    with pytest.raises(tasks.DeviceError, match="swichport mode access") as caught:
+        tasks.put_config("router1", ["interface Lo99", "swichport mode access", "description test"])
+    assert not isinstance(caught.value, tasks.NothingSent), "lines before the refused one were sent"
+    assert "may be partial" in str(caught.value) and "archived at" in str(caught.value)
+
+
+@pytest.mark.parametrize("spec", [{}, {"config_error": ""}, {"config_error": "^(unclosed"}])
+def test_a_platform_that_cannot_detect_a_refused_line_is_refused_before_the_device(stub, monkeypatch, spec):
+    monkeypatch.setattr(tasks, "platforms", lambda: {"ios_xe": {
+        "netmiko_type": "cisco_xe", "textfsm_platform": "cisco_ios", "show_run": "show running-config",
+        "state_cmd": "show ip interface brief", **spec}})
+    with pytest.raises(tasks.NothingSent, match="config_error"):
+        tasks.put_config("router1", ["interface Lo99"])
+    assert stub["instance"].runs == [], "the device was read or changed before the refusal"
 
 
 # --- concurrency ----------------------------------------------------------

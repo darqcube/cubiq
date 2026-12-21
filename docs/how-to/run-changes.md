@@ -55,9 +55,11 @@ was issued to (`azp`) decides. [connect-an-ai-platform.md](connect-an-ai-platfor
 | Commit again with the **same** key (a retry after a timeout) | the first result; nothing is pushed again |
 | Commit again with **another** key | refused (409): already committed |
 | The device's configuration changed between stage and commit | refused (409) before anything is sent; the change is closed, stage it again |
-| A protected line (`reload`, `write erase`, `no router bgp …`, users/AAA) | refused at staging, naming the line, before the device is read |
+| A protected line (`reload`, `write erase`, `no router bgp …`, users/AAA; also with `do` in front) | refused at staging, naming the line, before the device is read |
 | Two commands in one line (a newline inside it) | refused at staging |
 | Rollback a change that was not pushed, or twice | refused (409); the same key repeats the first answer |
+| A line the device refuses during a push (`% Invalid input`, `Error:`: the platform's `config_error`) | the push stops at that line and fails, naming it: the lines before it were sent, so check the device; the configuration before the push is archived |
+| A platform with no `config_error` in `platforms.yml` | refused (409) before the device is read: a push could not tell a refused line from success |
 | A push that fails, or a restart during a push | recorded as failed, never retried by itself |
 
 "Changed" ignores what changes by itself: blank lines, comments (`!`, `#`, which

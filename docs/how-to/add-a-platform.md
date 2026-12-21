@@ -16,6 +16,7 @@ nx_os:
   gnmi_port: 50051
   show_run: show running-config
   state_cmd: show interface brief
+  config_error: '^% ?(Invalid|Incomplete command|Ambiguous command)'   # a line the device refused
   onboarding_doc: docs/devices/cisco-nx-os.md
   snmp:
     cpu:
@@ -27,6 +28,15 @@ nx_os:
       free: 1.3.6.1.4.1.9.9.48.1.1.1.6
       mib: CISCO-MEMORY-POOL-MIB
 ```
+
+### `config_error`: required, or no push runs
+
+Netmiko enters and leaves configuration mode itself and, left alone, never stops on an error: a line the device
+refused passes as success. `config_error` is the platform's refusal message as a regular expression, searched (per
+line, `re.M`) over the whole session output after each line; on a match the push stops and fails. Match only real
+refusals: the configuration-mode banner, warnings and log lines printed to the session must never match, or every
+push fails. Add the platform's samples to `automation/tests/test_config_error.py` (a test fails until you do). A
+platform without one is refused at every push, before the device is read.
 
 ### `netmiko_type` and `textfsm_platform` are not always the same
 

@@ -73,7 +73,11 @@ class DeviceError(RuntimeError):
     pass
 
 
-class DeviceChanged(DeviceError):
+class NothingSent(DeviceError):
+    """A push refused before anything reached the device: recorded as refused, not as a failed (partial) push."""
+
+
+class DeviceChanged(NothingSent):
     """The device's configuration is not the one a change was staged against. Nothing was sent."""
 
 
@@ -323,9 +327,31 @@ def put_config(device: str, lines: list[str], expect_digest: str | None = None) 
         return _put_config(device, lines, expect_digest)
 
 
+def _config_error(device: str, nr) -> str:
+    """The platform's pattern for a line the device refused (platforms.yml `config_error`).
+
+    Netmiko enters and leaves configuration mode itself and, without a pattern, never stops: a refused line passed as
+    success, and an `end` halfway down left every line after it failing unnoticed. With one, Netmiko stops at the
+    first match and raises. A platform without one is refused before the device is touched.
+    """
+    platform = nr.inventory.hosts[device].data["infrahub_platform"]
+    pattern = (platforms().get(platform) or {}).get("config_error")
+    if not pattern:
+        raise NothingSent(f"{device}: platforms.yml declares no config_error for {platform}; a push could not tell a "
+                          "refused line from success, so nothing was sent")
+    try:
+        re.compile(pattern)
+    except re.error as exc:
+        raise NothingSent(f"{device}: platforms.yml config_error for {platform} is not a valid pattern ({exc}); "
+                          "nothing was sent") from exc
+    return pattern
+
+
 def _put_config(device: str, lines: list[str], expect_digest: str | None = None) -> dict:
     nr = get_nornir(device)
     try:
+        error_pattern = _config_error(device, nr)
+
         # Archive before changing anything, so there is always something to
         # compare against and restore from.
         before_config = get_config(device, nr=nr)
@@ -344,8 +370,12 @@ def _put_config(device: str, lines: list[str], expect_digest: str | None = None)
         except Exception as exc:
             state_error = str(exc)
 
-        result = nr.run(task=netmiko_send_config, config_commands=lines)
-        output = _one(result, device)
+        result = nr.run(task=netmiko_send_config, config_commands=lines, error_pattern=error_pattern)
+        try:
+            output = _one(result, device)
+        except DeviceError as exc:
+            raise DeviceError(f"{exc}. The push stopped there and may be partial: the lines before it were sent. The "
+                              f"configuration before the push is archived at {before_config['saved_to']}") from exc
 
         payload = {
             "device": device,

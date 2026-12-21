@@ -282,7 +282,9 @@ def test_counts_per_state_include_zeros(store):
 
 @pytest.mark.parametrize("line, rule", [
     ("reload", "reload"), ("reload in 5", "reload"), ("/system reboot", "reload"),
+    ("do reload", "reload"), ("do  reload in 5", "reload"),
     ("write erase", "erase-configuration"), ("erase startup-config", "erase-configuration"),
+    ("do write erase", "erase-configuration"), ("do erase startup-config", "erase-configuration"),
     ("reset saved-configuration", "erase-configuration"),
     ("no router bgp 65000", "remove-routing-process"), ("undo bgp", "remove-routing-process"),
     ("username admin privilege 15 secret x", "local-users-and-aaa"), ("no aaa new-model", "local-users-and-aaa"),
@@ -296,6 +298,7 @@ def test_protected_lines_are_refused(line, rule):
 @pytest.mark.parametrize("lines", [
     ["interface Ethernet0/1", " no shutdown"], ["router bgp 65000", " neighbor 192.0.2.1 shutdown"],
     ["interface Ethernet0/1", " description uplink to hq"], ["ip route 0.0.0.0 0.0.0.0 192.0.2.1"],
+    ["interface Ethernet0/1", " description do not reload"],
 ])
 def test_ordinary_changes_pass(lines):
     assert line_rules.refusals(lines) == []

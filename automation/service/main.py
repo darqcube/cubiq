@@ -292,7 +292,7 @@ def _push(change_id: str, body: PushBody, rollback: bool) -> dict:
     expect = None if rollback else change.get("config_digest")
     try:
         result = tasks.put_config(change["device"], lines, expect_digest=expect)
-    except tasks.DeviceChanged as exc:
+    except tasks.NothingSent as exc:  # the device changed, or the platform cannot detect a refused line
         done = store.finish(change_id, refused=str(exc), rollback=rollback)
         raise HTTPException(409, {"error": str(exc), "change": done}) from exc
     except Exception as exc:  # the push failed or may be partial: recorded, never retried by itself

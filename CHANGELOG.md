@@ -10,6 +10,13 @@ A platform that depends on a feature names the version it needs (for example: th
 
 ## Unreleased
 
+- **A line the device refuses stops the push.** Netmiko was called without an error pattern, so `% Invalid input`
+  (or an `end` halfway down, after which every line failed) passed as a successful push. Each platform now declares
+  `config_error` in `platforms.yml`; the push stops at the first match and is recorded as failed, naming the line and
+  saying it may be partial. A platform without one is refused before the device is read (`NothingSent`, recorded as
+  refused like a changed device). A custom `PLATFORMS_FILE` needs the key. PATCH.
+- **Protected lines: `do reload` and `do write erase` are refused too.** `do` runs an exec command from configuration
+  mode; the `reload` and `erase-configuration` rules matched only the bare commands. PATCH.
 - **`check_device_config` on mcp-netmiko: whether a configuration line is there, decided by code.** The caller sends
   checks (a section: `global`, `interface <name>` or `every <block prefix>`; a kind: `has`, `lacks`, `has_prefix`,
   `at_least`, `each_has`, `number_at_most`); each comes back `met`, `not_met` or `error` with the exact lines that

@@ -65,6 +65,9 @@ ios_xe:
   gnmi_port: 57400
   show_run: show running-config
   state_cmd: show ip interface brief
+  # A line the device refused, in a push's output: Netmiko stops the push there and it fails. Never "%Warning" or a
+  # "%LINK-3-UPDOWN" log line: they have no space after the %.
+  config_error: '^% ?(Invalid|Incomplete command|Ambiguous command|Unknown command|Unrecognized command|Bad |Error)'
   # get_device_state(view=…): a fixed read-only command per view, never one a caller sends. An empty answer is "no
   # neighbours" (a real answer), not a parse gap. A platform without a view answers that it has none.
   state_views:
@@ -100,6 +103,7 @@ vrp:
   gnmi: false                                   # version/hardware dependent — out of scope
   show_run: display current-configuration
   state_cmd: display interface brief
+  config_error: '^Error:'                       # every refusal; "Info:" and "Warning:" are not
   onboarding_doc: docs/devices/huawei-vrp.md
   pyats:
     os: hvrp
@@ -126,6 +130,7 @@ routeros:
   gnmi: false                                   # RouterOS has no gNMI
   show_run: /export terse
   state_cmd: /interface print terse without-paging
+  config_error: '^\s*(bad command name|syntax error|expected end of command|expected command name|failure:|invalid value|input does not match|no such item|ambiguous value)'
   onboarding_doc: docs/devices/mikrotik-routeros.md
   # No pyats block: unicon has no RouterOS plugin and Genie has no parsers.
   # Assurance is TextFSM + the normaliser only.

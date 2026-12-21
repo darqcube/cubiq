@@ -10,10 +10,10 @@
 rules:
   - name: reload
     why: restarts the device
-    match: '^(reload|reboot)\b|^/system\s+reboot\b'
+    match: '^(do\s+)?(reload|reboot)\b|^/system\s+reboot\b'     # `do` runs it from configuration mode
   - name: erase-configuration
     why: erases the saved configuration
-    match: '^(write\s+erase|erase\s+(startup-config|nvram:)|reset\s+saved-configuration)\b|^/system\s+reset-configuration\b'
+    match: '^(do\s+)?(write\s+erase|erase\s+(startup-config|nvram:)|reset\s+saved-configuration)\b|^/system\s+reset-configuration\b'
   - name: remove-routing-process
     why: removes a whole routing process
     match: '^(no\s+router\s+(bgp|ospf|ospfv3|isis|eigrp|rip)|undo\s+(bgp|ospf|ospfv3|isis|rip))\b'
