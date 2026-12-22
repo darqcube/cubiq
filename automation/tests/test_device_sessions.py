@@ -55,11 +55,24 @@ class FakeResult:
     def __init__(self, value):
         self._value = value
 
+    def __contains__(self, _host):
+        return True
+
     def __getitem__(self, _host):
         r = MagicMock()
         r.failed = False
         r.__getitem__ = lambda _s, _i: MagicMock(result=self._value)
         return r
+
+
+class FakeState:
+    """Nornir's GlobalState: the hosts that failed a task, which later runs skip."""
+
+    def __init__(self):
+        self.failed_hosts: set[str] = set()
+
+    def recover_host(self, host: str) -> None:
+        self.failed_hosts.discard(host)
 
 
 class FakeNornir:
@@ -68,12 +81,14 @@ class FakeNornir:
     def __init__(self, hosts):
         self.inventory = MagicMock()
         self.inventory.hosts = hosts
+        self.data = FakeState()
         self.closed = 0
         self.runs = []
 
     def filter(self, **kw):
         view = FakeNornir({k: v for k, v in self.inventory.hosts.items() if k == kw.get("name")})
         view._parent = self
+        view.data = self.data          # Nornir's views share one GlobalState
         return view
 
     def run(self, task=None, **kw):
@@ -200,6 +215,20 @@ def test_a_refused_line_fails_the_push_and_says_it_may_be_partial(stub, monkeypa
         tasks.put_config("router1", ["interface Lo99", "swichport mode access", "description test"])
     assert not isinstance(caught.value, tasks.NothingSent), "lines before the refused one were sent"
     assert "may be partial" in str(caught.value) and "archived at" in str(caught.value)
+
+
+def test_a_device_that_failed_a_task_is_tried_again(stub):
+    """Nornir skips a host that failed a task; the cached instance kept that, so after a refused push the post-check
+    and every call within the cache's TTL failed ("0 hosts selected", a bare KeyError). Each request tries again."""
+    tasks.get_nornir("router1")
+    stub["instance"].data.failed_hosts.add("router1")
+    tasks.get_nornir("router1")
+    assert stub["instance"].data.failed_hosts == set()
+
+
+def test_a_task_that_did_not_run_says_so():
+    with pytest.raises(tasks.DeviceError, match="did not run on it"):
+        tasks._one({}, "router1")
 
 
 @pytest.mark.parametrize("spec", [{}, {"config_error": ""}, {"config_error": "^(unclosed"}])

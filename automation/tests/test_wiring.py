@@ -144,4 +144,5 @@ def test_mcp_servers_answer_a_real_client(env, compose_ps):
     assert out.returncode == 0, f"an MCP server refused a real client:\n{out.stdout}{out.stderr}"
     netmiko = next(l for l in out.stdout.splitlines() if "mcp-netmiko" in l)
     write_on = env.get("MCP_ALLOW_WRITE", "false") == "true"
-    assert ("push_device_config" in netmiko) == write_on, netmiko
+    # The change tools are registered only with writes on (push_device_config went in 2.0.0: stage, then commit).
+    assert ("stage_device_change" in netmiko) == write_on, netmiko

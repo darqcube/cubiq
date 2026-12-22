@@ -15,6 +15,14 @@ A platform that depends on a feature names the version it needs (for example: th
   `config_error` in `platforms.yml`; the push stops at the first match and is recorded as failed, naming the line and
   saying it may be partial. A platform without one is refused before the device is read (`NothingSent`, recorded as
   refused like a changed device). A custom `PLATFORMS_FILE` needs the key. PATCH.
+- **A device that failed a task is tried again on the next request.** Nornir skips a host that failed a task, and
+  the cached inventory kept that for up to `INVENTORY_CACHE_TTL` (60 s): after a refused push, the post-check and any
+  call to that device within the minute failed with a bare `'device'` (a lab push test, 2026-12-22). Each request now
+  recovers the device first; a task that ran on no host says so. PATCH.
+- **Tests and ignores:** netmiko's tool counts (3, and 8 with writes on) and `stage_device_change` in the wiring test,
+  stale since `check_device_config` and 2.0.0; `.gitignore` covers `.env.*` (keeping `.env.example`) and
+  `agenticops.yml.*`, the backups an upgrade or a connected platform leaves beside them, which hold the same secrets.
+  PATCH.
 - **Protected lines: `do reload` and `do write erase` are refused too.** `do` runs an exec command from configuration
   mode; the `reload` and `erase-configuration` rules matched only the bare commands. PATCH.
 - **`check_device_config` on mcp-netmiko: whether a configuration line is there, decided by code.** The caller sends

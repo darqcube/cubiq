@@ -109,6 +109,10 @@ def get_nornir(device: str | None = None, fresh: bool = False):
                 f"device '{device}' is not in Infrahub (branch {BRANCH}). "
                 f"If you just added it, run `make seed`."
             )
+        # Nornir skips a host that failed a task ("0 hosts selected"), and the cached instance keeps that until it is
+        # rebuilt: after a refused push, the post-check and every call within INVENTORY_TTL failed with a bare
+        # KeyError. Each request is a fresh attempt.
+        base.data.recover_host(device)
         return filtered
     return base
 
@@ -211,6 +215,8 @@ def _apply_host_keys(host) -> None:
 
 
 def _one(result, device: str):
+    if device not in result:
+        raise DeviceError(f"{device}: the task did not run on it (Nornir selected no host); nothing was sent by it")
     host_result = result[device]
     if host_result.failed:
         raise DeviceError(f"{device}: {host_result.exception or host_result[0].exception}")

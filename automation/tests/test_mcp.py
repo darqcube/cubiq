@@ -55,14 +55,15 @@ def test_change_tools_are_absent_by_default():
     """The change tools must not be REGISTERED when writes are off — not merely
     refuse when called. A caller that cannot see them cannot invoke them."""
     count = lambda s: int(re.search(r"with (\d+) tool", s).group(1))
-    assert count(start("netmiko")) == 2
-    assert count(start("netmiko", {"MCP_ALLOW_WRITE": "false"})) == 2
+    # get_device_config, check_device_config, get_device_state
+    assert count(start("netmiko")) == 3
+    assert count(start("netmiko", {"MCP_ALLOW_WRITE": "false"})) == 3
 
 
 def test_change_tools_appear_only_when_explicitly_enabled():
     """Stage, get, commit, rollback, withdraw — and no one-step push, in any mode."""
     on = start("netmiko", {"MCP_ALLOW_WRITE": "true"})
-    assert int(re.search(r"with (\d+) tool", on).group(1)) == 7
+    assert int(re.search(r"with (\d+) tool", on).group(1)) == 8   # the 3 read tools and 5 change tools
     source = (SERVERS / "netmiko.py").read_text()
     assert "push_device_config" not in source
 
