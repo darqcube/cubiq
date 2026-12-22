@@ -19,6 +19,9 @@ A platform that depends on a feature names the version it needs (for example: th
   the cached inventory kept that for up to `INVENTORY_CACHE_TTL` (60 s): after a refused push, the post-check and any
   call to that device within the minute failed with a bare `'device'` (a lab push test, 2026-12-22). Each request now
   recovers the device first; a task that ran on no host says so. PATCH.
+- **A failed task's session is closed.** Nornir closes good hosts only by default, so a session whose task failed
+  (a refused push line, a read that timed out) stayed open, and a failed read never reached its close at all. Every
+  close now includes failed hosts, and the reads close in `finally`. PATCH.
 - **Tests and ignores:** netmiko's tool counts (3, and 8 with writes on) and `stage_device_change` in the wiring test,
   stale since `check_device_config` and 2.0.0; `.gitignore` covers `.env.*` (keeping `.env.example`) and
   `agenticops.yml.*`, the backups an upgrade or a connected platform leaves beside them, which hold the same secrets.

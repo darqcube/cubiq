@@ -214,6 +214,12 @@ def _apply_host_keys(host) -> None:
     })
 
 
+def _close(nr) -> None:
+    """Close the sessions, a failed host's too: Nornir's default closes good hosts only, so a session whose task failed
+    (a refused push line, a read that timed out) stayed open."""
+    nr.close_connections(on_failed=True)
+
+
 def _one(result, device: str):
     if device not in result:
         raise DeviceError(f"{device}: the task did not run on it (Nornir selected no host); nothing was sent by it")
@@ -239,10 +245,11 @@ def _get_config(device: str, nr, own: bool) -> dict:
     command = platforms()[platform]["show_run"]
 
     result = nr.run(task=netmiko_send_command, command_string=command, read_timeout=120)
-    config = _one(result, device)
-
-    if own:
-        nr.close_connections()
+    try:
+        config = _one(result, device)
+    finally:
+        if own:
+            _close(nr)
 
     CONFIG_DIR.mkdir(parents=True, exist_ok=True)
     path = CONFIG_DIR / f"{device}.cfg"
@@ -282,10 +289,11 @@ def _get_state(device: str, nr, command: str | None, raw: bool, own: bool, view:
     command = command or platforms()[platform]["state_cmd"]
 
     result = nr.run(task=netmiko_send_command, command_string=command, read_timeout=60)
-    output = _one(result, device)
-
-    if own:
-        nr.close_connections()
+    try:
+        output = _one(result, device)
+    finally:
+        if own:
+            _close(nr)
 
     payload = {"device": device, "platform": platform, "command": command}
     if raw:
@@ -406,7 +414,7 @@ def _put_config(device: str, lines: list[str], expect_digest: str | None = None)
     finally:
         # Devices time out idle sessions and a long-running API should not sit
         # on hundreds of them.
-        nr.close_connections()
+        _close(nr)
 
 
 def run_assurance(device: str) -> dict:

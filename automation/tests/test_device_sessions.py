@@ -98,9 +98,10 @@ class FakeNornir:
         return FakeResult("Interface  IP-Address  OK? Method Status  Protocol\n"
                           "Gi1        10.0.0.1    YES NVRAM  up      up" if cmd else "ok")
 
-    def close_connections(self):
+    def close_connections(self, on_good: bool = True, on_failed: bool = False):
         root = getattr(self, "_parent", self)
         root.closed += 1
+        root.closed_failed = on_failed
 
 
 CONFIG_ERROR = "^% ?Invalid"
@@ -224,6 +225,22 @@ def test_a_device_that_failed_a_task_is_tried_again(stub):
     stub["instance"].data.failed_hosts.add("router1")
     tasks.get_nornir("router1")
     assert stub["instance"].data.failed_hosts == set()
+
+
+def test_a_failed_push_still_closes_its_session(stub, monkeypatch):
+    """Nornir closes good hosts only by default: after a refused line the session stayed open ("0 hosts selected")."""
+    _push_kwargs(monkeypatch, failed=RuntimeError("Invalid input detected at command: x"))
+    with pytest.raises(tasks.DeviceError):
+        tasks.put_config("router1", ["interface Lo99", "x"])
+    assert stub["instance"].closed == 1 and stub["instance"].closed_failed is True
+
+
+def test_a_failed_read_still_closes_its_session(stub, monkeypatch):
+    monkeypatch.setattr(FakeNornir, "run", lambda self, task=None, **kw: {
+        "router1": MagicMock(failed=True, exception=RuntimeError("timed out"))})
+    with pytest.raises(tasks.DeviceError, match="timed out"):
+        tasks.get_state("router1")
+    assert stub["instance"].closed == 1 and stub["instance"].closed_failed is True
 
 
 def test_a_task_that_did_not_run_says_so():
