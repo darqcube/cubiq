@@ -8,7 +8,10 @@ Versions are git tags `vMAJOR.MINOR.PATCH` on `main`, newest first here.
 
 A platform that depends on a feature names the version it needs (for example: the execute scope needs 2.0.0 or later).
 
-## Unreleased
+## 2.3.3 (2026-12-22)
+
+**IOS traceback lines filed under their device, and host preparation that never restarts a running Docker.**
+Fixes only; backward compatible with 2.3.2.
 
 ### Fixes
 - **An IOS error's traceback and process lines are filed under their device.** IOS sends them as lines of their own
@@ -22,7 +25,7 @@ A platform that depends on a feature names the version it needs (for example: th
   `dockerd --validate`, it changes nothing and prints the steps for a maintenance window. PATCH.
 
 ### Upgrading from 2.3.2
-1. `git fetch --tags && git checkout v<this release>`, then `make restart SVC=logstash` (the pattern is read at start).
+1. `git fetch --tags && git checkout v2.3.3`, then `make restart SVC=logstash` (the pattern is read at start).
 2. Check: `{device="unparsed"} |= "Traceback"` in Loki shows nothing new; the lines are under their devices.
 
 ## 2.3.2 (2026-12-22)
