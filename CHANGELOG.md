@@ -8,8 +8,36 @@ Versions are git tags `vMAJOR.MINOR.PATCH` on `main`, newest first here.
 
 A platform that depends on a feature names the version it needs (for example: the execute scope needs 2.0.0 or later).
 
-## Unreleased
+## 2.3.0 (2026-12-22)
 
+**Compliance checks decided by code, alert handling per device, and a device change that stops at the line the device
+refuses.** Backward compatible with 2.2.0: a connected platform needs nothing new unless it uses `check_device_config`
+or the alert-handling attributes. 2.3.0-rc.1 to rc.3 were the lab's pre-releases; this release adds only the changelog.
+
+### Features
+- **`check_device_config` on mcp-netmiko: whether a configuration line is there, decided by code.** The caller sends
+  checks (a section: `global`, `interface <name>` or `every <block prefix>`; a kind: `has`, `lacks`, `has_prefix`,
+  `at_least`, `each_has`, `number_at_most`); each comes back `met`, `not_met` or `error` with the exact lines that
+  decided it and their line numbers. Exact text, no regular expressions; a longer line is a different line; a missing
+  section is an error, never a pass; run on the masked configuration. For compliance checks a model cannot be trusted
+  to make by reading a whole configuration. Read scope; netmiko now lists 3 tools (8 with writes on). Guide:
+  `docs/install/08-mcp.md`. MINOR.
+- **How a platform handles a device's alerts: `alert_handling`, `alert_interfaces`, `alert_protocols`** on Device.
+  Two questions: which faults count (the two lists; empty: every interface, every protocol) and who investigates one
+  that counts (`auto`, `manual` or `off`; unset: the platform's default). Returned by `get_device` and `list_devices`;
+  still routed nowhere by the stack. `auto_investigate` and its two lists are deprecated: a platform reads them only
+  where `alert_handling` is unset; they leave the schema in the next MAJOR. Guide: `docs/how-to/auto-investigate.md`.
+  MINOR.
+- **`get_device_config` hides secret values.** An agent quotes its evidence, and a configuration's evidence includes
+  password hashes, keys and community strings. Each password, secret, key, SNMP community and NHRP key value comes
+  back as `<hidden>`, and `secrets_hidden` says how many; the keyword stays (`secret 9 <hidden>`), so how a password is
+  stored can still be judged. BGP communities, tunnel keys and NHRP network ids are left alone. The change tools'
+  digest check still uses the real configuration. MINOR.
+- **Log lines carry a readable UTC time.** `search_device_logs` and `get_recent_errors` return `time_utc`
+  (`2026-12-20 15:18:50 UTC`) beside `time` (Unix seconds), so an agent quotes the time instead of converting it.
+  MINOR.
+
+### Fixes
 - **A line the device refuses stops the push.** Netmiko was called without an error pattern, so `% Invalid input`
   (or an `end` halfway down, after which every line failed) passed as a successful push. Each platform now declares
   `config_error` in `platforms.yml`; the push stops at the first match and is recorded as failed, naming the line and
@@ -22,28 +50,11 @@ A platform that depends on a feature names the version it needs (for example: th
 - **A failed task's session is closed.** Nornir closes good hosts only by default, so a session whose task failed
   (a refused push line, a read that timed out) stayed open, and a failed read never reached its close at all. Every
   close now includes failed hosts, and the reads close in `finally`. PATCH.
-- **Tests and ignores:** netmiko's tool counts (3, and 8 with writes on) and `stage_device_change` in the wiring test,
-  stale since `check_device_config` and 2.0.0; `.gitignore` covers `.env.*` (keeping `.env.example`) and
-  `agenticops.yml.*`, the backups an upgrade or a connected platform leaves beside them, which hold the same secrets.
-  PATCH.
 - **Protected lines: `do reload` and `do write erase` are refused too.** `do` runs an exec command from configuration
   mode; the `reload` and `erase-configuration` rules matched only the bare commands. PATCH.
-- **`check_device_config` on mcp-netmiko: whether a configuration line is there, decided by code.** The caller sends
-  checks (a section: `global`, `interface <name>` or `every <block prefix>`; a kind: `has`, `lacks`, `has_prefix`,
-  `at_least`, `each_has`, `number_at_most`); each comes back `met`, `not_met` or `error` with the exact lines that
-  decided it and their line numbers. Exact text, no regular expressions; a longer line is a different line; a missing
-  section is an error, never a pass; run on the masked configuration. For compliance checks a model cannot be trusted
-  to make by reading a whole configuration. Read scope; netmiko now lists 3 tools (8 with writes on). Guide:
-  `docs/install/08-mcp.md`. MINOR.
 - **`check_device_config`: a bad check's error shows the check written right**, with the caller's own id, section
   and values where they are clear. A model wrote `kind` as an object (`{"has": {"line": …}}`) and could not
   correct it from "kind: one of …". PATCH.
-- **How a platform handles a device's alerts: `alert_handling`, `alert_interfaces`, `alert_protocols`** on Device.
-  Two questions: which faults count (the two lists; empty: every interface, every protocol) and who investigates one
-  that counts (`auto`, `manual` or `off`; unset: the platform's default). Returned by `get_device` and `list_devices`;
-  still routed nowhere by the stack. `auto_investigate` and its two lists are deprecated: a platform reads them only
-  where `alert_handling` is unset; they leave the schema in the next MAJOR. Guide: `docs/how-to/auto-investigate.md`.
-  MINOR.
 - **OSPF: no alert for a neighbour caught before its first hello.** A poll that catches an OSPF neighbour before it
   has a router id reports it as `0.0.0.0` in state down, a series of its own beside the neighbour's real one. After a
   host's sleep, four routers' `0.0.0.0` rows stayed down for 2.5 minutes while the adjacency was full, and each raised
@@ -52,6 +63,21 @@ A platform that depends on a feature names the version it needs (for example: th
 - **Host keys: Infrahub's pins win over a stale learned key.** `make pin-host-keys` refused a device whose keys matched
   the ones pinned in Infrahub because pyATS's learned file still held its old key (after the devices were redeployed).
   A pinned device's sessions never read the learned file, so it now counts only for a device with no pins. PATCH.
+- **Tests and ignores:** netmiko's tool counts (3, and 8 with writes on) and `stage_device_change` in the wiring test,
+  stale since `check_device_config` and 2.0.0; `.gitignore` covers `.env.*` (keeping `.env.example`) and
+  `agenticops.yml.*`, the backups an upgrade or a connected platform leaves beside them, which hold the same secrets.
+  PATCH.
+
+### Upgrading from 2.2.0
+1. **`git fetch --tags && git checkout v2.3.0`.**
+2. **The schema:** `make schema` adds `alert_handling`, `alert_interfaces` and `alert_protocols` to Device. Nothing is
+   set by it: a device keeps `auto_investigate` until its platform sets `alert_handling`.
+3. **Apply:** `python3 install.py --step 2` (it writes `CUBIQ_VERSION`), then `make up` and `make mcp-apply`
+   (`check_device_config`, the hidden secrets and `time_utc` are in the MCP image).
+4. **`platforms.yml` changed** (`config_error`): `make restart SVC=automation` and `make restart SVC=infrahub-server`.
+   It is mounted as a single file, and a running container keeps the old copy.
+5. **A custom `PLATFORMS_FILE`** needs `config_error` for each platform, or every push is refused with nothing sent
+   (`docs/how-to/add-a-platform.md`).
 
 ## 2.2.0 (2026-11-21)
 
