@@ -276,6 +276,18 @@ def test_an_empty_feature_is_an_error_for_that_feature_only(monkeypatch):
     assert set(errors) == {"platform"} and "learn('platform') returned nothing" in errors["platform"]
 
 
+def test_a_session_never_enters_configuration_mode(monkeypatch):
+    """Unicon's default on connect configures the device (no logging console, exec-timeout 0 on the console and vty
+    lines). Assurance only reads: it connects with no configuration commands at all."""
+    class Recording(_Device):
+        def connect(self, **kw):
+            self.connected_with = kw
+    dev = Recording({"bgp": sample("iosxe-learn-bgp.json")})
+    _stub_testbed(monkeypatch, dev, SPEC)
+    checks.collect("router1", {"bgp"})
+    assert dev.connected_with.get("init_config_commands") == []
+
+
 def test_nothing_wanted_opens_no_session(monkeypatch):
     class Boom(_Device):
         def connect(self, **kw):

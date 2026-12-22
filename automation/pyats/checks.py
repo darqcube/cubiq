@@ -73,7 +73,10 @@ def collect(device: str, wanted: set[str] | None = None) -> tuple[dict, dict, di
             errors[feature] = message
 
     dev = testbed.devices[device]
-    dev.connect(log_stdout=False, learn_hostname=True)
+    # Never enter configuration mode: unicon's default on connect is `no logging console` and `exec-timeout 0` on
+    # the console and vty lines, a change to the device on every assurance run, outside every change path, which
+    # would reset a site's own vty timeout. Its exec commands (term length 0, show version) stay.
+    dev.connect(log_stdout=False, learn_hostname=True, init_config_commands=[])
     try:
         for feature in learn:
             learned = dev.learn(feature)

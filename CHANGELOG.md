@@ -8,6 +8,23 @@ Versions are git tags `vMAJOR.MINOR.PATCH` on `main`, newest first here.
 
 A platform that depends on a feature names the version it needs (for example: the execute scope needs 2.0.0 or later).
 
+## Unreleased
+
+### Fixes
+- **Assurance no longer configures the devices it checks.** pyATS's connection (unicon) entered configuration mode on
+  every connect by default: `no logging console`, and `exec-timeout 0` on `line console 0` and `line vty 0 4`. With
+  scheduled assurance that was every device, every interval, outside every change path: the device logged
+  `%SYS-5-CONFIG_I` each time, and a site's own vty idle timeout was reset to none. The connection now sends no
+  configuration commands (`init_config_commands=[]`); its exec commands (`term length 0`, `show version`) stay. A test
+  checks the connection's arguments. PATCH.
+
+### Upgrading from 2.3.1
+1. `git fetch --tags && git checkout v<this release>`, then `make restart SVC=automation`.
+2. Check: after the next assurance run, `{device=~".+"} |= "CONFIG_I"` in Loki shows nothing new from it.
+3. The lines unicon set stay in each device's running configuration until someone changes them: compare
+   `logging console` and the `exec-timeout` under `line con 0` and `line vty 0 4` with the site's standard, and correct
+   them through the change path if they differ.
+
 ## 2.3.1 (2026-12-22)
 
 **Logstash's monitoring off and a limit on every container's log, so a quiet error loop can no longer fill the
