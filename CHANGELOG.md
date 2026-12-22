@@ -8,7 +8,10 @@ Versions are git tags `vMAJOR.MINOR.PATCH` on `main`, newest first here.
 
 A platform that depends on a feature names the version it needs (for example: the execute scope needs 2.0.0 or later).
 
-## Unreleased
+## 2.3.2 (2026-12-22)
+
+**Assurance only reads: its pyATS session no longer configures the device.** Fixes only; backward compatible
+with 2.3.1. Check each device's console and vty lines after upgrading (step 3).
 
 ### Fixes
 - **Assurance no longer configures the devices it checks.** pyATS's connection (unicon) entered configuration mode on
@@ -19,7 +22,7 @@ A platform that depends on a feature names the version it needs (for example: th
   checks the connection's arguments. PATCH.
 
 ### Upgrading from 2.3.1
-1. `git fetch --tags && git checkout v<this release>`, then `make restart SVC=automation`.
+1. `git fetch --tags && git checkout v2.3.2`, then `make restart SVC=automation`.
 2. Check: after the next assurance run, `{device=~".+"} |= "CONFIG_I"` in Loki shows nothing new from it.
 3. The lines unicon set stay in each device's running configuration until someone changes them: compare
    `logging console` and the `exec-timeout` under `line con 0` and `line vty 0 4` with the site's standard, and correct
