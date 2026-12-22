@@ -96,6 +96,11 @@ def test_one_device_every_line_read_once_across_pages(inclusive: bool) -> None:
     assert result["lines_read"] == 25  # 21 logins, the quiet-mode line, 3 changes: none twice, none outside the hour
     assert result["summary"] == "21 SSH logins on switch1 in 1h, 1 failed"
     assert result["notes"] == [f'Not a login, not counted (switch1, {result["other"][0]["time_utc"]}): "{QUIET}"']
+    assert list(result)[:3] == ["summary", "tables", "notes"]  # the answer first, then what it was written from
+    out = result["tables"]
+    assert out.index("### Failed logins") < out.index("### Successful logins") < out.index("### Configuration changes")
+    assert all(f"| {r['source']} | {r['logins']} |" in out for r in result["successful_logins"])
+    assert out.count("\n- `") == 1 + 3  # the line behind the failed login and behind each change
 
 
 def test_more_lines_than_one_call_reads_is_said_and_totals_come_from_the_count() -> None:
@@ -117,6 +122,9 @@ def test_the_fleet_counts_per_device_and_lists_failed_logins_only() -> None:
     assert [r["device"] for r in result["failed_logins"]] == ["switch1", "router1"]
     assert "successful_logins" not in result and "changes" not in result
     assert (result["summary"], result["notes"]) == ("25 SSH logins on 3 devices in 1h, 2 failed", [])
+    assert result["tables"].startswith("### Logins per device\n| Device | Logins | Failed |\n|---|---|---|\n"
+                                       "| switch1 | 21 | 1 |\n| router1 | 3 | 1 |\n| switch2 | 1 | 0 |\n\n"
+                                       "### Failed logins\n")
 
 
 def test_failed_logins_past_the_cap_are_counted_not_listed() -> None:
@@ -125,6 +133,7 @@ def test_failed_logins_past_the_cap_are_counted_not_listed() -> None:
     assert (len(result["failed_logins"]), result["failed_logins_more"], result["failed"]) == (50, 10, 60)
     assert result["failed_logins"][0]["user"] == "u0"  # newest first
     assert result["notes"] == ["10 more failed logins not listed."]
+    assert result["tables"].count("\n- `") == 50  # the table lists what the tool returns; the notes count the rest
 
 
 @pytest.mark.parametrize("case, error", [

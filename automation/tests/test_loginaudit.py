@@ -8,7 +8,8 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "mcp"))
-from loginaudit import NOT_IN_LINE, Change, Login, audit, notes, parse_change, parse_login, summary  # noqa: E402
+from loginaudit import (  # noqa: E402
+    NOT_IN_LINE, Change, Login, audit, notes, parse_change, parse_login, summary, tables)
 
 T0 = 1_766_400_000  # 2025-12-22 10:40:00 UTC
 
@@ -192,3 +193,70 @@ def test_lines_it_cannot_read_are_quoted_up_to_five_then_counted() -> None:
     said = notes(audit(bad, []), True, 7, 50)
     assert len([s for s in said if s.startswith("Could not be read, not counted")]) == 5
     assert said[-1] == "2 more lines of that kind not quoted."
+
+
+# --- the answer's tables: a model copies them, so every row must be there -----------------------------------------
+
+def test_one_device_s_three_tables_exactly() -> None:
+    logins = [entry(0, OK), entry(60, OK), entry(120, OK.replace("192.0.2.1", "192.0.2.90")), entry(180, FAILED)]
+    assert tables(audit(logins, [entry(240, CHANGE)]), None, 50) == f"""### Failed logins
+| Time (UTC) | Device | User | From | Reason |
+|---|---|---|---|---|
+| 2025-12-22 10:43:00 UTC | switch1 | guest | 192.0.2.9 | Login Authentication Failed |
+
+- `{FAILED}`
+
+### Successful logins
+| Device | User | From | Logins | First (UTC) | Last (UTC) |
+|---|---|---|---|---|---|
+| switch1 | ops | 192.0.2.1 | 2 | 2025-12-22 10:40:00 UTC | 2025-12-22 10:41:00 UTC |
+| switch1 | ops | 192.0.2.90 | 1 | 2025-12-22 10:42:00 UTC | 2025-12-22 10:42:00 UTC |
+
+### Configuration changes
+| Time (UTC) | Device | By | From |
+|---|---|---|---|
+| 2025-12-22 10:44:00 UTC | switch1 | ops | 192.0.2.1 |
+
+- `{CHANGE}`"""
+
+
+def test_every_group_is_a_row() -> None:
+    """The slip this replaces: a model left a table's rows out."""
+    logins = [entry(i, OK.replace("192.0.2.1", f"192.0.2.{i + 1}")) for i in range(12)]
+    out = tables(audit(logins, []), None, 50)
+    assert all(f"| switch1 | ops | 192.0.2.{i + 1} | 1 |" in out for i in range(12))
+
+
+def test_empty_tables_say_none() -> None:
+    assert tables(audit([], []), None, 50) == (
+        "### Failed logins\nnone\n\n### Successful logins\nnone\n\n### Configuration changes\nnone")
+
+
+def test_the_fleet_s_two_tables() -> None:
+    by_device = [{"device": "switch1", "logins": 1087, "failed": 2}, {"device": "switch2", "logins": 3, "failed": 0}]
+    out = tables(audit([entry(0, FAILED)], []), by_device, 50)
+    assert out.startswith("### Logins per device\n| Device | Logins | Failed |\n|---|---|---|\n"
+                          "| switch1 | 1,087 | 2 |\n| switch2 | 3 | 0 |\n\n### Failed logins\n")
+    assert "Successful logins" not in out and "Configuration changes" not in out
+    assert tables(audit([], []), [], 50) == "### Logins per device\nnone\n\n### Failed logins\nnone"
+
+
+def test_a_table_lists_the_rows_the_tool_returns_and_the_notes_count_the_rest() -> None:
+    r = audit([entry(i, FAILED) for i in range(5)], [])
+    out = tables(r, None, 2)
+    assert out.count("| switch1 | guest |") == 2 and out.count("- `%SEC_LOGIN") == 2
+    assert "3 more failed logins not listed." in notes(r, True, 5, 2)
+
+
+def test_a_vrp_change_has_its_command_and_an_ios_change_has_none() -> None:
+    vrp = tables(audit([], [entry(0, VRP_CMD)]), None, 50)
+    assert "| Time (UTC) | Device | By | From | Command |" in vrp
+    assert "| netadmin | 192.0.2.20 | interface GigabitEthernet0/0/2 |" in vrp
+    assert "Command" not in tables(audit([], [entry(0, CHANGE)]), None, 50)
+
+
+def test_a_pipe_backtick_or_line_break_cannot_break_the_markdown() -> None:
+    line = FAILED.replace("guest", "a|b").replace("Login Authentication Failed", "bad `key`\nnext")
+    out = tables(audit([entry(0, line)], []), None, 50)
+    assert "| a\\|b |" in out and "| bad `key` next |" in out
+    assert "- `` " + line.replace("\n", " ") + " ``" in out

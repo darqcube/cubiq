@@ -20,8 +20,8 @@ A line that matched the search but is neither a login nor a change goes to `unpa
 not a login (an IOS quiet-mode line) goes to `other`. No device access and no MCP dependency: the log server
 fetches the lines.
 
-The answer's sentences are written here too (`summary`, `notes`): a model asked to put three numbers into a sentence
-miscopied one, so it copies the sentence instead, and has a sentence for everything worth saying.
+The answer's sentences and tables are written here too (`summary`, `tables`, `notes`): a model asked to put three
+numbers into a sentence miscopied one, and one building tables from rows dropped some, so it copies them instead.
 """
 from __future__ import annotations
 
@@ -234,3 +234,57 @@ def notes(result: dict[str, Any], complete: bool, lines_read: int, listed: int) 
         if len(rows) > MAX_QUOTED:
             out.append(f"{_count(len(rows) - MAX_QUOTED, 'more line', 'more lines')} of that kind not quoted.")
     return out
+
+
+# --- the answer's tables ------------------------------------------------------------------------------------------
+
+def _cell(value: Any) -> str:
+    """A table cell: a `|` would end it and a line break the row."""
+    return " ".join(str(value).replace("|", "\\|").splitlines())
+
+
+def _code(text: str) -> str:
+    """A log line as inline code, whatever it holds: a fence longer than its longest run of backticks. A line break
+    is a space (as Markdown renders it in code anyway), so a line cannot end the list."""
+    text = " ".join(text.splitlines())
+    longest = max((len(run) for run in re.findall(r"`+", text)), default=0)
+    pad = " " if longest else ""
+    return f"{'`' * (longest + 1)}{pad}{text}{pad}{'`' * (longest + 1)}"
+
+
+def _table(title: str, columns: list[str], rows: list[list[Any]], lines: list[str] | None = None) -> str:
+    """A heading, its table ("none" when there are no rows), and the log line behind each row."""
+    if not rows:
+        return f"### {title}\nnone"
+    out = [f"### {title}", "| " + " | ".join(columns) + " |", "|" + "---|" * len(columns)]
+    out += ["| " + " | ".join(_cell(value) for value in row) + " |" for row in rows]
+    if lines:
+        out += [""] + [f"- {_code(line)}" for line in lines]
+    return "\n".join(out)
+
+
+def tables(result: dict[str, Any], by_device: list[dict[str, Any]] | None, listed: int) -> str:
+    """The answer's tables in Markdown, for a model to copy rather than build: one device's three (failed logins,
+    successful logins, changes) or, with `by_device`, the fleet's two (logins per device, failed logins).
+
+    `result` is audit()'s with its final totals, before its lists are cut: each table lists the first `listed` rows,
+    as the tool returns them, and the notes count the rest.
+    """
+    failed = result["failed_logins"][:listed]
+    failed_table = _table("Failed logins", ["Time (UTC)", "Device", "User", "From", "Reason"],
+                          [[r["time_utc"], r["device"], r["user"], r["source"], r["reason"]] for r in failed],
+                          [r["line"] for r in failed])
+    if by_device is not None:
+        per_device = _table("Logins per device", ["Device", "Logins", "Failed"],
+                            [[r["device"], f"{r['logins']:,}", f"{r['failed']:,}"] for r in by_device])
+        return f"{per_device}\n\n{failed_table}"
+    successful = _table("Successful logins", ["Device", "User", "From", "Logins", "First (UTC)", "Last (UTC)"],
+                        [[r["device"], r["user"], r["source"], f"{r['logins']:,}", r["first_utc"], r["last_utc"]]
+                         for r in result["successful_logins"]])
+    changes = result["changes"][:listed]
+    commands = any(r["command"] != NOT_IN_LINE for r in changes)  # VRP logs the command; IOS does not
+    columns = ["Time (UTC)", "Device", "By", "From"] + (["Command"] if commands else [])
+    rows = [[r["time_utc"], r["device"], r["user"], r["source"]] + ([r["command"]] if commands else [])
+            for r in changes]
+    changes_table = _table("Configuration changes", columns, rows, [r["line"] for r in changes])
+    return f"{failed_table}\n\n{successful}\n\n{changes_table}"

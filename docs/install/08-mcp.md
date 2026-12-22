@@ -138,6 +138,12 @@ reads every line and the model quotes the result.
   or unreadable line quoted (at most 5, the rest counted); empty when there is
   nothing to add. A model asked to put three numbers into a sentence miscopied one
   (5 logins written as 1); it copies the sentence instead.
+- **The answer's tables, written by code:** `tables` is Markdown made from the rows
+  returned: failed logins, successful logins and changes for one device, logins per
+  device and failed logins for the fleet. Each log line is quoted under its table,
+  an empty table reads "none", and VRP's commands get their own column. A model
+  building tables from rows once left rows out; it copies them instead. `summary`,
+  `tables` and `notes` come first in the result, in that order.
 - **Nothing dropped without a word:** a field a line does not hold reads `not in
   the line`, never taken from another line; a known event that is not a login (an
   IOS quiet-mode line) is in `other`; a line it cannot read is in `unparsed`, raw.

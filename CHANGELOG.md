@@ -10,7 +10,7 @@ A platform that depends on a feature names the version it needs (for example: th
 
 ## Unreleased
 
-**The login audit writes its own headline.** Backward compatible with 2.4.0: every field stays; two are added.
+**The login audit writes its own answer.** Backward compatible with 2.4.0: every field stays; three are added.
 
 ### Features
 - **`audit_logins` returns `summary` and `notes`.** `summary` is the answer's first line, the totals in one sentence
@@ -19,10 +19,15 @@ A platform that depends on a feature names the version it needs (for example: th
   nothing to add. A model handed the three numbers once wrote "1 SSH logins" for 5, and often reported empty fields
   by name; now it copies sentences. Each `other` row says what it is (`kind`: "not a login" or "not a change"),
   so a VRP `display` command is never quoted as a finding. MINOR.
+- **`audit_logins` returns `tables`:** the answer's tables in Markdown, from the rows it returns (failed logins,
+  successful logins and changes for one device; logins per device and failed logins for the fleet), each log line
+  quoted under its table, an empty table "none", and VRP's commands in their own column. A model building the tables
+  from the rows once left a table's rows out; now it copies them. `summary`, `tables` and `notes` come first in the
+  result. MINOR.
 
 ### Upgrading from 2.4.0
 1. `git fetch --tags && git checkout v2.5.0`, then `make mcp-apply` (the MCP image).
-2. Check: `audit_logins` answers with `summary` (for example from `make mcp-check`'s client, or your platform).
+2. Check: `audit_logins` answers with `summary`, `tables` and `notes` (for example from your platform).
 
 ## 2.4.0 (2026-12-22)
 
