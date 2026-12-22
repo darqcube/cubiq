@@ -220,6 +220,15 @@ or without an AI platform. Scripts: [how-to/automate-with-python.md](how-to/auto
 Devices are a platform entry in `platforms.yml`, not code — other vendors are
 added the same way: [how-to/add-a-platform.md](how-to/add-a-platform.md).
 
+### Times an AI can read
+
+**Rule: every time an MCP tool returns is also given as readable UTC text.** A
+model reading `"time": 1797509914` must do date arithmetic to say when
+something happened; a small local model gets it wrong or gives up, and an audit
+answer then shows raw seconds or an invented time. The number stays (for
+sorting and comparing); the text sits beside it. The log tools (`search_device_logs`, `get_recent_errors`) give each
+line `time_utc`; the change and silence tools return ISO 8601 times.
+
 ## Component interdependency
 
 A different question: **what breaks when something is down.** Arrows point from
@@ -382,6 +391,29 @@ Telegraf never listens for syslog; Logstash never polls a device.
 Flow records are labelled from the identity table by source address — or, for
 an exporter behind NAT, by the dedicated listener it was sent to (device
 `flow_port`, [how-to/flow-behind-nat.md](how-to/flow-behind-nat.md)).
+
+### Logstash runs without Elasticsearch
+
+Logstash's only output is Loki; the stack runs no Elasticsearch. The official
+image (`docker.elastic.co/logstash/logstash`, the base of
+`observability/logstash/Dockerfile`) ships with X-Pack monitoring on and
+pointed at `http://elasticsearch:9200`. Left on, its license checker fails over
+and over and writes two error lines each time to the container's log
+(`licensechecker.licensereader … No Available connections`): about 20,000 lines
+a minute on one deployment. Docker does not
+rotate that log: one deployment's grew to 39 GB in four weeks and filled most
+of the VM's disk. Syslog parsing, Loki and the syslog alerts are unaffected,
+which is why it goes unnoticed.
+
+**Rule: X-Pack monitoring is off** (`XPACK_MONITORING_ENABLED: "false"` on the `logstash` service; a stack test
+checks the running container has it).
+
+**Rule: every container's log has a limit.** Docker's default `json-file`
+driver never rotates, so any container that logs steadily (Logstash above,
+Infrahub's task manager at about 2 GB in the same four weeks) grows until the
+disk is full. A cap of 200 MB × 5 files keeps at most 1 GB per container;
+`docker logs` still works. `scripts/prepare-ubuntu.sh` sets it (step 5):
+[prerequisites](install/01-prerequisites.md#give-every-containers-log-a-limit).
 
 ## Volumes and storage
 

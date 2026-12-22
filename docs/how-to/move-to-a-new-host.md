@@ -23,7 +23,7 @@ below the minimum fails part-way through the install, not at the start.
 
 ```bash
 git clone <this repo> && cd cubiq
-./scripts/prepare-ubuntu.sh          # packages, Docker, docker group
+./scripts/prepare-ubuntu.sh          # packages, Docker, docker group, NTP wait, log limits
 # log out and back in, then cd back into the repo
 ```
 

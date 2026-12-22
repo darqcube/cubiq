@@ -167,6 +167,34 @@ def test_get_host_points_a_router_name_to_get_device():
     assert missing == {"found": False, "host": "srv-99", "error": "not in the source of truth"}
 
 
+
+def test_log_lines_carry_their_time_as_utc_text():
+    """A small model cannot turn Unix seconds into a date: both log tools give each line's time as UTC text too,
+    the same moment as its "time"."""
+    if not _image_exists():
+        pytest.skip(f"{IMAGE} not built — run: docker compose build mcp-infrahub")
+    script = (
+        "import json\n"
+        "from servers import loki\n"
+        "line = lambda s: [str(s * 1_000_000_000), 'x']\n"
+        "result = {'data': {'result': [{'stream': {'device': 'switch1', 'severity': 'error'},\n"
+        "                                'values': [line(1797779930), line(1798761599)]}]}}\n"
+        "loki.api.get = lambda path, params=None: result\n"
+        "import asyncio, inspect\n"
+        "def call(tool, *args):\n"
+        "    r = tool(*args)\n"
+        "    return (asyncio.run(r) if inspect.isawaitable(r) else r)['logs']\n"
+        "print(json.dumps([call(loki.search_device_logs, 'switch1'), call(loki.get_recent_errors)]))\n"
+    )
+    out = subprocess.run(["docker", "run", "--rm", "-e", "MCP_AUTH_TOKEN=test", IMAGE, "python", "-c", script],
+                         capture_output=True, text=True, timeout=120)
+    lines = out.stdout.strip().splitlines()
+    assert lines, out.stderr[-800:]
+    for logs in json.loads(lines[-1]):
+        assert [(e["time"], e["time_utc"]) for e in logs] == [
+            (1798761599, "2026-12-31 23:59:59 UTC"), (1797779930, "2026-12-20 15:18:50 UTC")]
+
+
 def test_pyats_takes_features_not_commands():
     """mcp-pyats names a feature from the platform's allow-list; it never takes
     a Genie command or parser name, which would be a passthrough by another name."""

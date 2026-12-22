@@ -315,6 +315,8 @@ services:
     environment:
       LS_JAVA_OPTS: "-Xms512m -Xmx512m"
       LOKI_URL: http://loki:3100/loki/api/v1/push
+      # No Elasticsearch here: monitoring would retry one forever and fill the log.
+      XPACK_MONITORING_ENABLED: "false"
     volumes:
       - /etc/localtime:/etc/localtime:ro   # the host's time zone, not UTC (docs/administration/time-zone.md)
       - /etc/timezone:/etc/timezone:ro

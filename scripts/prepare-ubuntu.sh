@@ -34,7 +34,7 @@ else
 fi
 
 # --- 1. OS packages ---------------------------------------------------------
-echo "[1/4] OS packages"
+echo "[1/5] OS packages"
 missing=()
 for p in "${PACKAGES[@]}"; do
   dpkg -s "$p" >/dev/null 2>&1 || missing+=("$p")
@@ -47,7 +47,7 @@ fi
 ok "${PACKAGES[*]}"
 
 # --- 2. Docker with the Compose v2 plugin -----------------------------------
-echo "[2/4] Docker"
+echo "[2/5] Docker"
 if ! command -v docker >/dev/null; then
   do_ "installing Docker (get.docker.com)"
   curl -fsSL https://get.docker.com | $SUDO sh
@@ -64,7 +64,7 @@ fi
 ok "docker compose $compose"
 
 # --- 3. Run Docker without sudo --------------------------------------------
-echo "[3/4] docker group"
+echo "[3/5] docker group"
 relogin=0
 if [[ $(id -u) -ne 0 ]]; then
   if id -nG "$USER" | tr ' ' '\n' | grep -qx docker; then
@@ -83,7 +83,7 @@ fi
 # hours in the future make every later, correct sample "out of bounds", so all
 # metrics are rejected until its data is wiped. Make Docker wait for the first
 # NTP sync instead.
-echo "[4/4] Docker waits for NTP"
+echo "[4/5] Docker waits for NTP"
 if [[ ! -d /run/systemd/system ]]; then
   ok "no systemd here — skipped (nothing to order Docker against)"
 else
@@ -109,6 +109,38 @@ else
     fi
     ok "Docker starts after time-sync.target ($wait_unit)"
   fi
+fi
+
+# --- 5. Every container's log has a limit ---------------------------------
+# Docker's default json-file driver never rotates: a container that logs
+# steadily grows its log until the disk is full. 200 MB x 5 files keeps at most
+# 1 GB per container; `docker logs` still works. The limit is fixed when a
+# container is created, so containers that already exist keep theirs until
+# they are recreated.
+echo "[5/5] Docker log limits"
+daemon=/etc/docker/daemon.json
+limits='{ "log-driver": "json-file", "log-opts": { "max-size": "200m", "max-file": "5" } }'
+if [[ ! -e $daemon ]]; then
+  do_ "writing $daemon"
+  $SUDO mkdir -p "$(dirname "$daemon")"
+  printf '%s\n' "$limits" | $SUDO tee "$daemon" >/dev/null
+  if ! $SUDO dockerd --validate --config-file="$daemon" >/dev/null 2>&1; then
+    $SUDO rm -f "$daemon"
+    fail "dockerd refused the log limits in $daemon (removed again) — check: dockerd --validate --config-file=$daemon"
+  fi
+  $SUDO systemctl restart docker
+  existing=$($SUDO docker ps -aq | wc -l)
+  ok "every new container's log is capped at 200m x 5"
+  if ((existing)); then
+    printf '  \033[33mwarn\033[0m  %s existing containers keep no limit until recreated: docker compose up -d --force-recreate\n' "$existing"
+  fi
+elif ! jq -e . "$daemon" >/dev/null 2>&1; then
+  fail "$daemon is not valid JSON — Docker cannot read it either; fix it, then run this again"
+elif jq -e 'has("log-opts")' "$daemon" >/dev/null 2>&1; then
+  ok "$daemon sets log-opts: $(jq -c '."log-opts"' "$daemon")"
+else
+  printf '  \033[33mwarn\033[0m  %s exists without log-opts; never overwritten. Add these keys, then restart Docker and recreate the containers:\n' "$daemon"
+  printf '        "log-driver": "json-file", "log-opts": { "max-size": "200m", "max-file": "5" }\n'
 fi
 
 # --- next ------------------------------------------------------------------

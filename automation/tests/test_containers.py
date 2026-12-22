@@ -7,6 +7,9 @@ Skips when the stack is not up.
 """
 from __future__ import annotations
 
+import json
+import subprocess
+
 EXPECTED_GROUPS = {"source-of-truth", "observability", "automation", "mcp"}
 
 
@@ -34,3 +37,13 @@ def test_core_services_are_present(compose_ps):
     core = {"infrahub-server", "prometheus", "loki", "grafana", "alertmanager", "logstash"}
     missing = core - running
     assert not missing, f"core services not started: {missing}"
+
+
+def test_logstash_monitoring_is_off(compose_ps):
+    """The stack runs no Elasticsearch. With X-Pack monitoring on, Logstash's license checker retries one forever,
+    two error lines each time, and its container log grows until the disk is full."""
+    names = [s.get("Name") for s in compose_ps if s.get("Service") == "logstash"]
+    assert names, "logstash is not running"
+    out = subprocess.run(["docker", "inspect", "-f", "{{json .Config.Env}}", names[0]],
+                         capture_output=True, text=True, check=True)
+    assert "XPACK_MONITORING_ENABLED=false" in json.loads(out.stdout)

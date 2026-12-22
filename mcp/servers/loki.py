@@ -70,7 +70,8 @@ def search_device_logs(
 
 @mcp.tool()
 def get_recent_errors(window: str = "1h", max_results: int | None = None) -> dict:
-    """Error-and-worse log lines from every device.
+    """Error-and-worse log lines from every device. Each line has "time" (Unix seconds) and "time_utc" (readable):
+    quote time_utc.
 
     Severity comes from the syslog priority, so this covers emergency, alert,
     critical and error.

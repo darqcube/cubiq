@@ -15,7 +15,7 @@ git clone <this repo> && cd cubiq
 
 **One command:** `./scripts/prepare-ubuntu.sh` does everything in this section
 on Ubuntu or Debian — packages, Docker, the `docker` group, Docker waiting for
-NTP — and skips what is already done. Then **log out, log back in, and `cd` into
+NTP, a size limit on every container's log — and skips what is already done. Then **log out, log back in, and `cd` into
 the repo again.** The steps below are what it runs, for any other distribution or
 if you would rather see each one.
 
@@ -53,6 +53,16 @@ sudo mkdir -p /etc/systemd/system/docker.service.d
 printf '[Unit]\nAfter=time-sync.target\nWants=time-sync.target\n' \
   | sudo tee /etc/systemd/system/docker.service.d/wait-for-time.conf
 sudo systemctl daemon-reload
+```
+
+Give every container's log a limit — Docker never rotates it by default
+([why](install/01-prerequisites.md#give-every-containers-log-a-limit)). Only where `/etc/docker/daemon.json`
+does not exist yet; otherwise add the two keys to it:
+
+```bash
+printf '{ "log-driver": "json-file", "log-opts": { "max-size": "200m", "max-file": "5" } }\n' \
+  | sudo tee /etc/docker/daemon.json
+sudo dockerd --validate --config-file=/etc/docker/daemon.json && sudo systemctl restart docker
 ```
 
 And the kernel setting that decides whether syslog and flow survive:

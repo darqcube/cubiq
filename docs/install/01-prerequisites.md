@@ -158,6 +158,30 @@ make up
 > the host. Check `timedatectl` still says `synchronized: yes`; configure NTP
 > on the host itself.
 
+### Give every container's log a limit
+
+Docker's default `json-file` driver never rotates a container's log: one that logs steadily grows until the disk is
+full. Before Logstash's monitoring was turned off, its log reached 39 GB in four weeks on one deployment; Infrahub's
+task manager logs about 2 GB in the same time. A cap of 200 MB × 5 files keeps at most 1 GB per container, and
+`docker logs` still works.
+
+`./scripts/prepare-ubuntu.sh` (step 5) writes `/etc/docker/daemon.json` when there is none, checks it with
+`dockerd --validate` and restarts Docker. A host's own `daemon.json` is never overwritten: without `log-opts` the
+script warns and prints the two keys to add. By hand, on a host without the file:
+
+```bash
+printf '{ "log-driver": "json-file", "log-opts": { "max-size": "200m", "max-file": "5" } }\n' \
+  | sudo tee /etc/docker/daemon.json
+sudo dockerd --validate --config-file=/etc/docker/daemon.json && sudo systemctl restart docker
+```
+
+The limit is fixed when a container is created. On a host already running the stack, recreate the containers once
+(`docker compose up -d --force-recreate`; the old logs go with them), then check:
+
+```bash
+docker inspect -f '{{.HostConfig.LogConfig.Config}}' darqcube-logstash-1   # map[max-file:5 max-size:200m]
+```
+
 ## Check
 
 ```bash

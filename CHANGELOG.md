@@ -8,6 +8,28 @@ Versions are git tags `vMAJOR.MINOR.PATCH` on `main`, newest first here.
 
 A platform that depends on a feature names the version it needs (for example: the execute scope needs 2.0.0 or later).
 
+## Unreleased
+
+### Fixes
+- **Logstash: X-Pack monitoring off.** The stack runs no Elasticsearch; with monitoring on, Logstash's license checker
+  retried one forever, two error lines each time (about 20,000 lines a minute), and Docker never rotated that log: one
+  deployment's grew to 39 GB in four weeks. Syslog parsing and Loki were unaffected. A stack test checks the running
+  container has `XPACK_MONITORING_ENABLED=false`. PATCH.
+- **Host preparation caps every container's log at 1 GB.** `scripts/prepare-ubuntu.sh` step 5 writes
+  `/etc/docker/daemon.json` (`json-file`, 200 MB × 5) where there is none, checks it with `dockerd --validate` and
+  restarts Docker; a host's own file is never overwritten (without `log-opts` it warns and prints the keys). Guide:
+  `docs/install/01-prerequisites.md`. PATCH.
+- **`get_recent_errors` says its lines carry `time_utc`**, as `search_device_logs` already did: a model reads the
+  description as the tool's. A test checks both tools' `time_utc` is the same moment as `time`. PATCH.
+
+### Upgrading from 2.3.0
+1. `git fetch --tags && git checkout v<this release>`.
+2. `make up`: the changed setting recreates `logstash` only. Check:
+   `docker compose logs --since 2m logstash | grep -c licensechecker` prints `0`.
+3. The MCP image: `docker compose build mcp-loki && make up` (only a description changed).
+4. A host without a Docker log limit: `./scripts/prepare-ubuntu.sh` (step 5), then recreate the containers once
+   (`docker compose up -d --force-recreate`). A host that already has `log-opts` needs nothing.
+
 ## 2.3.0 (2026-12-22)
 
 **Compliance checks decided by code, alert handling per device, and a device change that stops at the line the device
