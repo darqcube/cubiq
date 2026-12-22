@@ -8,7 +8,10 @@ Versions are git tags `vMAJOR.MINOR.PATCH` on `main`, newest first here.
 
 A platform that depends on a feature names the version it needs (for example: the execute scope needs 2.0.0 or later).
 
-## Unreleased
+## 2.3.1 (2026-12-22)
+
+**Logstash's monitoring off and a limit on every container's log, so a quiet error loop can no longer fill the
+disk.** Fixes only; backward compatible with 2.3.0.
 
 ### Fixes
 - **Logstash: X-Pack monitoring off.** The stack runs no Elasticsearch; with monitoring on, Logstash's license checker
@@ -23,7 +26,7 @@ A platform that depends on a feature names the version it needs (for example: th
   description as the tool's. A test checks both tools' `time_utc` is the same moment as `time`. PATCH.
 
 ### Upgrading from 2.3.0
-1. `git fetch --tags && git checkout v<this release>`.
+1. `git fetch --tags && git checkout v2.3.1`.
 2. `make up`: the changed setting recreates `logstash` only. Check:
    `docker compose logs --since 2m logstash | grep -c licensechecker` prints `0`.
 3. The MCP image: `docker compose build mcp-loki && make up` (only a description changed).
