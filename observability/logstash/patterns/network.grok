@@ -12,6 +12,15 @@
 CISCO_TS %{MONTH} +%{MONTHDAY} %{TIME}
 CISCO_SYSLOG <%{NONNEGINT:pri:int}>(?:%{NONNEGINT:seq:int}: )?(?:%{HOSTNAME:hostname}: )?[*.]?%{CISCO_TS:ts}(?: %{WORD:tz})?: %%{DATA:facility}-%{INT:severity_code:int}-%{WORD:mnemonic}: %{GREEDYDATA:msg}
 
+# An error IOS logs with its context sends that context as lines of their own, after the message, with the counter
+# and hostname but no timestamp and no %FACILITY-SEV-MNEMONIC:
+#   <188>3085: switch1: -Traceback= 386AF19z 682AA54z 682A097z
+#   <188>3086: switch1: -Process= "Exec", ipl= 0, pid= 152
+# CISCO_SYSLOG cannot match them, and the catch-all keeps no hostname, so they were filed under no device. Only these
+# two prefixes: anything looser would catch other vendors' lines. Severity comes from the PRI. The hostname is
+# optional, as in CISCO_SYSLOG: without `logging origin-id hostname` the line is matched to its device by source address.
+CISCO_CONTINUATION <%{NONNEGINT:pri:int}>(?:%{NONNEGINT:seq:int}: )?(?:%{HOSTNAME:hostname}: )?(?<msg>-(?:Traceback|Process)= .*)
+
 # --- Huawei VRP -----------------------------------------------------------
 # info-center format:
 #   <190>Sep 14 2026 10:23:45+05:00 sw-hw-01 %%01IFNET/4/LINK_STATE(l)[0]:message

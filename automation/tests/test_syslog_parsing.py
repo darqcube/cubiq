@@ -80,6 +80,8 @@ def parsed(tmp_path_factory):
     # The identity table render-inventory.py would produce for these devices.
     (work / "devices.yml").write_text(
         "router1: router1|hq|core|ios_xe\n"
+        "switch1: switch1|hq|access|ios_xe\n"
+        "switch2: switch2|hq|access|ios_xe\n"
         "sw-hw-01: sw-hw-01|hq|access|vrp\n"
         "mt-01: mt-01|branch-01|wan|routeros\n"
         "late: late|hq|core|ios_xe\n"
@@ -126,6 +128,16 @@ def test_cisco_is_parsed(parsed):
     assert e["facility"] == "SSH"
     assert e["mnemonic"] == "SSH2_SESSION"
     assert e["msg"] == "SSH2 Session request from 10.0.0.5"
+
+
+@pytest.mark.parametrize("device, start", [("switch1", "-Traceback= 386AF19z"), ("switch2", '-Process= "Exec"')])
+def test_a_cisco_context_line_is_filed_under_its_device(parsed, device, start):
+    """IOS sends an error's traceback and process as lines of their own, with no timestamp or mnemonic: they belong
+    to the device that sent them, never to the catch-all's nameless "unparsed"."""
+    e = parsed[device]
+    assert e["platform"] == "ios_xe" and "not_in_source_of_truth" not in e.get("tags", [])
+    assert e["line"].startswith(start)
+    assert e["severity"] == "warning"          # from the PRI (188 = local7, 4)
 
 
 def test_huawei_is_parsed(parsed):

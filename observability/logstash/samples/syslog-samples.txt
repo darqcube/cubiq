@@ -1,4 +1,6 @@
 <189>264: router1: *Jul 27 18:45:22.658 UTC: %SSH-5-SSH2_SESSION: SSH2 Session request from 10.0.0.5
+<188>3085: switch1: -Traceback= 386AF19z 682AA54z 682A097z 79B2D50z 79B3FA2z
+<188>3086: switch2: -Process= "Exec", ipl= 0, pid= 152
 <190>Sep 14 2026 10:23:45+05:00 sw-hw-01 %%01IFNET/4/LINK_STATE(l)[0]:Interface GE0/0/1 has turned into DOWN state
 <134>Sep 14 10:23:45 mt-01 system,info: user admin logged in from 10.0.0.5 via ssh
 <13>this line matches nothing in particular

@@ -117,30 +117,41 @@ fi
 # 1 GB per container; `docker logs` still works. The limit is fixed when a
 # container is created, so containers that already exist keep theirs until
 # they are recreated.
+#
+# Applied only to a host that runs no container yet: writing the file means
+# restarting Docker, which stops every container on the host for a moment
+# (syslog and flow are lost meanwhile). A host already running containers is
+# never changed here; the script prints the steps for a maintenance window.
 echo "[5/5] Docker log limits"
 daemon=/etc/docker/daemon.json
 limits='{ "log-driver": "json-file", "log-opts": { "max-size": "200m", "max-file": "5" } }'
-if [[ ! -e $daemon ]]; then
+warn_limits() {
+  printf '  \033[33mwarn\033[0m  %s\n' "$1"
+  printf '        In a maintenance window: put these keys in %s, check it with\n' "$daemon"
+  printf '        dockerd --validate --config-file=%s, restart Docker, then docker compose up -d --force-recreate:\n' "$daemon"
+  printf '        "log-driver": "json-file", "log-opts": { "max-size": "200m", "max-file": "5" }\n'
+}
+if [[ -e $daemon ]] && ! jq -e . "$daemon" >/dev/null 2>&1; then
+  warn_limits "$daemon is not valid JSON (Docker cannot read it either); left as it is"
+elif [[ -e $daemon ]] && jq -e 'has("log-opts")' "$daemon" >/dev/null 2>&1; then
+  ok "$daemon sets log-opts: $(jq -c '."log-opts"' "$daemon")"
+elif [[ -e $daemon ]]; then
+  warn_limits "$daemon exists without log-opts; a host's own file is never overwritten"
+elif ! $SUDO dockerd --help 2>/dev/null | grep -q -- '--validate'; then
+  warn_limits "this Docker cannot check a daemon.json (no dockerd --validate); nothing written"
+elif (( $($SUDO docker ps -aq | wc -l) > 0 )); then
+  warn_limits "this host already runs containers; restarting Docker would stop them, so nothing is written"
+else
   do_ "writing $daemon"
   $SUDO mkdir -p "$(dirname "$daemon")"
   printf '%s\n' "$limits" | $SUDO tee "$daemon" >/dev/null
   if ! $SUDO dockerd --validate --config-file="$daemon" >/dev/null 2>&1; then
     $SUDO rm -f "$daemon"
-    fail "dockerd refused the log limits in $daemon (removed again) — check: dockerd --validate --config-file=$daemon"
+    warn_limits "dockerd refused the log limits (the file is removed again; Docker is unchanged)"
+  else
+    $SUDO systemctl restart docker
+    ok "every container's log is capped at 200m x 5"
   fi
-  $SUDO systemctl restart docker
-  existing=$($SUDO docker ps -aq | wc -l)
-  ok "every new container's log is capped at 200m x 5"
-  if ((existing)); then
-    printf '  \033[33mwarn\033[0m  %s existing containers keep no limit until recreated: docker compose up -d --force-recreate\n' "$existing"
-  fi
-elif ! jq -e . "$daemon" >/dev/null 2>&1; then
-  fail "$daemon is not valid JSON — Docker cannot read it either; fix it, then run this again"
-elif jq -e 'has("log-opts")' "$daemon" >/dev/null 2>&1; then
-  ok "$daemon sets log-opts: $(jq -c '."log-opts"' "$daemon")"
-else
-  printf '  \033[33mwarn\033[0m  %s exists without log-opts; never overwritten. Add these keys, then restart Docker and recreate the containers:\n' "$daemon"
-  printf '        "log-driver": "json-file", "log-opts": { "max-size": "200m", "max-file": "5" }\n'
 fi
 
 # --- next ------------------------------------------------------------------

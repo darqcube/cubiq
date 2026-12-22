@@ -8,6 +8,23 @@ Versions are git tags `vMAJOR.MINOR.PATCH` on `main`, newest first here.
 
 A platform that depends on a feature names the version it needs (for example: the execute scope needs 2.0.0 or later).
 
+## Unreleased
+
+### Fixes
+- **An IOS error's traceback and process lines are filed under their device.** IOS sends them as lines of their own
+  (`<pri>seq: host: -Traceback= …`, `-Process= …`), with no timestamp or mnemonic; they fell to the catch-all, which
+  keeps no hostname, and landed under `device="unparsed"`. A new pattern, `CISCO_CONTINUATION`, matches only those two
+  prefixes, after `CISCO_SYSLOG`; the hostname is optional, so without `logging origin-id hostname` the line is matched
+  by its source address. Samples and tests added. PATCH.
+- **Host preparation never restarts Docker on a running host.** 2.3.1's step 5 wrote `/etc/docker/daemon.json` and
+  restarted Docker wherever the file was missing, which stops every container on the host for a moment. It now sets
+  the log limit only on a host with no container yet; on a running host, a host with its own file, or a Docker without
+  `dockerd --validate`, it changes nothing and prints the steps for a maintenance window. PATCH.
+
+### Upgrading from 2.3.2
+1. `git fetch --tags && git checkout v<this release>`, then `make restart SVC=logstash` (the pattern is read at start).
+2. Check: `{device="unparsed"} |= "Traceback"` in Loki shows nothing new; the lines are under their devices.
+
 ## 2.3.2 (2026-12-22)
 
 **Assurance only reads: its pyATS session no longer configures the device.** Fixes only; backward compatible

@@ -165,9 +165,11 @@ full. Before Logstash's monitoring was turned off, its log reached 39 GB in four
 task manager logs about 2 GB in the same time. A cap of 200 MB × 5 files keeps at most 1 GB per container, and
 `docker logs` still works.
 
-`./scripts/prepare-ubuntu.sh` (step 5) writes `/etc/docker/daemon.json` when there is none, checks it with
-`dockerd --validate` and restarts Docker. A host's own `daemon.json` is never overwritten: without `log-opts` the
-script warns and prints the two keys to add. By hand, on a host without the file:
+`./scripts/prepare-ubuntu.sh` (step 5) sets it only on a host that runs no container yet: it writes
+`/etc/docker/daemon.json`, checks it with `dockerd --validate` and restarts Docker. Anywhere else it changes nothing and
+prints the steps instead: a host already running containers (restarting Docker stops them all for a moment, and
+syslog and flow are lost meanwhile), a host with its own `daemon.json` (never overwritten), or a Docker without
+`--validate`. On a running host, do it in a maintenance window. By hand, on a host without the file:
 
 ```bash
 printf '{ "log-driver": "json-file", "log-opts": { "max-size": "200m", "max-file": "5" } }\n' \
