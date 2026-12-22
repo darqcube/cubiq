@@ -8,7 +8,7 @@ Versions are git tags `vMAJOR.MINOR.PATCH` on `main`, newest first here.
 
 A platform that depends on a feature names the version it needs (for example: the execute scope needs 2.0.0 or later).
 
-## Unreleased
+## 2.4.0 (2026-12-22)
 
 **Who logged in, counted by code.** Backward compatible with 2.3.3: a connected platform needs nothing new unless it
 uses `audit_logins`.
