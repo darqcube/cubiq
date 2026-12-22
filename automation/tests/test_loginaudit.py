@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "mcp"))
-from loginaudit import NOT_IN_LINE, Change, Login, audit, parse_change, parse_login  # noqa: E402
+from loginaudit import NOT_IN_LINE, Change, Login, audit, notes, parse_change, parse_login, summary  # noqa: E402
 
 T0 = 1_766_400_000  # 2025-12-22 10:40:00 UTC
 
@@ -144,3 +144,51 @@ def test_a_line_it_cannot_read_is_unparsed_raw_and_counts_nothing(line: str) -> 
 def test_a_malformed_entry_is_an_error_never_skipped(bad: dict) -> None:
     with pytest.raises(ValueError):
         audit([bad], [])
+
+
+# --- the answer's sentences: a model copies them, so they must be right -------------------------------------------
+
+@pytest.mark.parametrize("args, expected", [
+    ((5, 1, 1, "1h", "switch1"), "5 SSH logins on switch1 in 1h, 1 failed"),
+    ((1, 0, 1, "1h", "switch1"), "1 SSH login on switch1 in 1h, 0 failed"),
+    ((1087, 2, 14, "24h", None), "1,087 SSH logins on 14 devices in 24h, 2 failed"),
+    ((3, 3, 1, "6h", None), "3 SSH logins on 1 device in 6h, 3 failed"),
+    ((0, 0, 0, "1h", "switch1"), "No SSH login lines on switch1 in 1h"),
+    ((0, 0, 0, "24h", None), "No SSH login lines on any device in 24h"),
+])
+def test_the_summary_is_the_totals_in_one_sentence(args: tuple, expected: str) -> None:
+    assert summary(*args) == expected
+
+
+def test_the_summary_follows_the_audit_exactly() -> None:
+    """The miscopy this replaces: 5 logins written as 1."""
+    lines = [entry(i, OK) for i in range(4)] + [entry(9, FAILED)]
+    r = audit(lines, [])
+    assert summary(r["logins"], r["failed"], r["devices"], "1h", "switch1") == "5 SSH logins on switch1 in 1h, 1 failed"
+
+
+def test_nothing_to_say_is_no_notes() -> None:
+    assert notes(audit([entry(0, OK), entry(1, FAILED)], [entry(2, CHANGE)]), True, 3, 50) == []
+
+
+def test_an_incomplete_read_and_unlisted_rows_are_said() -> None:
+    r = audit([entry(i, FAILED) for i in range(7)], [entry(i, CHANGE) for i in range(4)])
+    said = notes(r, False, 11, 5)
+    assert said[0].startswith("The window held more lines than one call reads: only the newest 11 were read.")
+    assert "2 more failed logins not listed." in said and "1 more configuration change not listed." not in said
+    assert notes(audit([], [entry(i, CHANGE) for i in range(6)]), True, 6, 5) == ["1 more configuration change not listed."]
+
+
+def test_a_quiet_mode_line_is_quoted_and_a_vrp_display_command_is_not() -> None:
+    quiet = "%SEC_LOGIN-1-QUIET_MODE_ON: Still timeleft for watching failures is 60 secs"
+    display = VRP_CMD.replace("interface GigabitEthernet0/0/2", "display version")
+    r = audit([entry(0, quiet)], [entry(1, display)])
+    assert sorted(row["kind"] for row in r["other"]) == ["not a change", "not a login"]
+    assert notes(r, True, 2, 50) == [f'Not a login, not counted (switch1, 2025-12-22 10:40:00 UTC): "{quiet}"']
+
+
+def test_lines_it_cannot_read_are_quoted_up_to_five_then_counted() -> None:
+    bad = [entry(i, f"%SEC_LOGIN-5-SOMETHING_NEW: event {i}") for i in range(7)]
+    said = notes(audit(bad, []), True, 7, 50)
+    assert len([s for s in said if s.startswith("Could not be read, not counted")]) == 5
+    assert said[-1] == "2 more lines of that kind not quoted."

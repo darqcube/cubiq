@@ -8,6 +8,22 @@ Versions are git tags `vMAJOR.MINOR.PATCH` on `main`, newest first here.
 
 A platform that depends on a feature names the version it needs (for example: the execute scope needs 2.0.0 or later).
 
+## Unreleased
+
+**The login audit writes its own headline.** Backward compatible with 2.4.0: every field stays; two are added.
+
+### Features
+- **`audit_logins` returns `summary` and `notes`.** `summary` is the answer's first line, the totals in one sentence
+  ("5 SSH logins on switch1 in 1h, 1 failed"); `notes` are its closing lines: an incomplete read, failed logins and
+  changes not listed, and each quiet-mode or unreadable line quoted (at most 5, the rest counted). Empty when there is
+  nothing to add. A model handed the three numbers once wrote "1 SSH logins" for 5, and often reported empty fields
+  by name; now it copies sentences. Each `other` row says what it is (`kind`: "not a login" or "not a change"),
+  so a VRP `display` command is never quoted as a finding. MINOR.
+
+### Upgrading from 2.4.0
+1. `git fetch --tags && git checkout v2.5.0`, then `make mcp-apply` (the MCP image).
+2. Check: `audit_logins` answers with `summary` (for example from `make mcp-check`'s client, or your platform).
+
 ## 2.4.0 (2026-12-22)
 
 **Who logged in, counted by code.** Backward compatible with 2.3.3: a connected platform needs nothing new unless it

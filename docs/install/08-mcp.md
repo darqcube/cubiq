@@ -132,6 +132,12 @@ reads every line and the model quotes the result.
   out commands that change nothing (`display`, `screen-length`, `system-view`,
   `quit`, `return`). The VRP fields follow Huawei's documented format: check them
   against a line from your own release.
+- **The answer's sentences, written by code:** `summary` is the first line ("5 SSH
+  logins on switch1 in 1h, 1 failed"; "No SSH login lines on switch1 in 1h") and
+  `notes` the closing lines: an incomplete read, rows not listed, and each quiet-mode
+  or unreadable line quoted (at most 5, the rest counted); empty when there is
+  nothing to add. A model asked to put three numbers into a sentence miscopied one
+  (5 logins written as 1); it copies the sentence instead.
 - **Nothing dropped without a word:** a field a line does not hold reads `not in
   the line`, never taken from another line; a known event that is not a login (an
   IOS quiet-mode line) is in `other`; a line it cannot read is in `unparsed`, raw.

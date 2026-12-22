@@ -19,6 +19,9 @@ Nothing is dropped without a word. A field a line does not hold is NOT_IN_LINE, 
 A line that matched the search but is neither a login nor a change goes to `unparsed`, raw; a known event that is
 not a login (an IOS quiet-mode line) goes to `other`. No device access and no MCP dependency: the log server
 fetches the lines.
+
+The answer's sentences are written here too (`summary`, `notes`): a model asked to put three numbers into a sentence
+miscopied one, so it copies the sentence instead, and has a sentence for everything worth saying.
 """
 from __future__ import annotations
 
@@ -150,7 +153,7 @@ def audit(login_entries: list[dict[str, Any]], change_entries: list[dict[str, An
             unparsed.append((time, _raw(time, device, message)))
             continue
         if isinstance(login, str):  # a known event that is not a login
-            other.append((time, _raw(time, device, message)))
+            other.append((time, {**_raw(time, device, message), "kind": "not a login"}))
             continue
         devices.add(device)
         if login.result == "failed":
@@ -168,7 +171,7 @@ def audit(login_entries: list[dict[str, Any]], change_entries: list[dict[str, An
             unparsed.append((time, _raw(time, device, message)))
             continue
         if isinstance(change, str):  # a command that changes nothing
-            other.append((time, _raw(time, device, message)))
+            other.append((time, {**_raw(time, device, message), "kind": "not a change"}))
             continue
         changes.append((time, {"time_utc": utc_text(time), "device": device, "user": change.user,
                                "source": change.source, "via": change.via, "command": change.command,
@@ -192,3 +195,42 @@ def audit(login_entries: list[dict[str, Any]], change_entries: list[dict[str, An
         "other": newest(other),
         "unparsed": newest(unparsed),
     }
+
+
+# --- the answer's sentences ---------------------------------------------------------------------------------------
+
+MAX_QUOTED = 5  # lines quoted in the notes; the rest counted
+
+
+def _count(n: int, one: str, many: str) -> str:
+    return f"{n:,} {one if n == 1 else many}"
+
+
+def summary(logins: int, failed: int, devices: int, window: str, device: str | None) -> str:
+    """The answer's first line: the totals in one sentence, for a model to copy rather than compose."""
+    where = f"on {device}" if device is not None else f"on {_count(devices, 'device', 'devices')}"
+    if logins == 0:
+        return f"No SSH login lines {where if device is not None else 'on any device'} in {window}"
+    return f"{_count(logins, 'SSH login', 'SSH logins')} {where} in {window}, {failed:,} failed"
+
+
+def notes(result: dict[str, Any], complete: bool, lines_read: int, listed: int) -> list[str]:
+    """Plain sentences for what an answer must say besides its tables; none when there is nothing to say.
+
+    `result` is audit()'s, before its lists are cut to `listed` rows (the tool returns at most that many).
+    """
+    out: list[str] = []
+    if not complete:
+        out.append(f"The window held more lines than one call reads: only the newest {lines_read:,} were read. The "
+                   "totals are the log store's own count; the tables cover the newest lines.")
+    for key, what in (("failed_logins", "failed login"), ("changes", "configuration change")):
+        more = len(result.get(key, [])) - listed
+        if more > 0:
+            out.append(f"{_count(more, 'more ' + what, 'more ' + what + 's')} not listed.")
+    quiet = [row for row in result.get("other", []) if row.get("kind") == "not a login"]
+    for title, rows in (("Not a login, not counted", quiet), ("Could not be read, not counted", result.get("unparsed", []))):
+        for row in rows[:MAX_QUOTED]:
+            out.append(f'{title} ({row["device"]}, {row["time_utc"]}): "{row["line"]}"')
+        if len(rows) > MAX_QUOTED:
+            out.append(f"{_count(len(rows) - MAX_QUOTED, 'more line', 'more lines')} of that kind not quoted.")
+    return out

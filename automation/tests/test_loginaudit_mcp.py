@@ -94,6 +94,8 @@ def test_one_device_every_line_read_once_across_pages(inclusive: bool) -> None:
     assert [r["user"] for r in result["failed_logins"]] == ["guest"]
     assert len(result["changes"]) == 3 and len(result["other"]) == 1 and result["unparsed"] == []
     assert result["lines_read"] == 25  # 21 logins, the quiet-mode line, 3 changes: none twice, none outside the hour
+    assert result["summary"] == "21 SSH logins on switch1 in 1h, 1 failed"
+    assert result["notes"] == [f'Not a login, not counted (switch1, {result["other"][0]["time_utc"]}): "{QUIET}"']
 
 
 def test_more_lines_than_one_call_reads_is_said_and_totals_come_from_the_count() -> None:
@@ -101,6 +103,8 @@ def test_more_lines_than_one_call_reads_is_said_and_totals_come_from_the_count()
     assert result["complete"] is False
     assert (result["logins"], result["failed"]) == (21, 1)  # the log store's count, not the 8 lines read
     assert sum(r["logins"] for r in result["successful_logins"]) < 20  # the rows: only the newest lines
+    assert result["summary"] == "21 SSH logins on switch1 in 1h, 1 failed"  # the count's totals, not the lines read
+    assert result["notes"][0].startswith("The window held more lines than one call reads")
 
 
 def test_the_fleet_counts_per_device_and_lists_failed_logins_only() -> None:
@@ -112,6 +116,7 @@ def test_the_fleet_counts_per_device_and_lists_failed_logins_only() -> None:
     assert (result["logins"], result["failed"], result["devices"]) == (25, 2, 3)
     assert [r["device"] for r in result["failed_logins"]] == ["switch1", "router1"]
     assert "successful_logins" not in result and "changes" not in result
+    assert (result["summary"], result["notes"]) == ("25 SSH logins on 3 devices in 1h, 2 failed", [])
 
 
 def test_failed_logins_past_the_cap_are_counted_not_listed() -> None:
@@ -119,6 +124,7 @@ def test_failed_logins_past_the_cap_are_counted_not_listed() -> None:
     result = run({"lines": lines, "device": "switch1"})
     assert (len(result["failed_logins"]), result["failed_logins_more"], result["failed"]) == (50, 10, 60)
     assert result["failed_logins"][0]["user"] == "u0"  # newest first
+    assert result["notes"] == ["10 more failed logins not listed."]
 
 
 @pytest.mark.parametrize("case, error", [

@@ -5,7 +5,7 @@ import os
 import time
 
 from common import Backend, build, duration, identifier, limit, literal
-from loginaudit import audit
+from loginaudit import audit, notes, summary
 from logtime import utc_text
 
 api = Backend(os.environ.get("LOKI_URL", "http://loki:3100"))
@@ -181,6 +181,9 @@ def _capped(result: dict, key: str) -> None:
 def audit_logins(window: str = "1h", device: str | None = None) -> dict:
     """Who logged in over SSH, from where, and what changed: counted, grouped and dated by code. Quote it as returned.
 
+    "summary" is the answer's first line and "notes" its closing lines (empty when there is nothing to add): copy them
+    word for word, never compose your own.
+
     With a device: logins (total), failed, every failed login (newest first), successful logins grouped by user and
     source address (logins, first_utc, last_utc), and the configuration changes with their own user and address.
     Without a device (the fleet): logins and failed per device, and the failed logins only.
@@ -214,6 +217,9 @@ def audit_logins(window: str = "1h", device: str | None = None) -> dict:
         out["by_device"] = sorted(({"device": d, **row} for d, row in per_device.items() if row["logins"]),
                                   key=lambda row: (-row["logins"], row["device"]))
         del result["successful_logins"], result["changes"]
+    # The answer's sentences, from the final totals and the full lists (before they are cut): a model copies them.
+    result["summary"] = summary(result["logins"], result["failed"], result["devices"], window, device)
+    result["notes"] = notes(result, complete, lines_read, MAX_ROWS)
     for key in ("failed_logins", "changes", "other", "unparsed"):
         if key in result:
             _capped(result, key)
