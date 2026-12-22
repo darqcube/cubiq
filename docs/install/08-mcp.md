@@ -12,7 +12,7 @@ loses a feature — nothing in the stack depends on them.
 |---|---|---|---|
 | `mcp-infrahub` | 9001 | Infrahub | 9 |
 | `mcp-prometheus` | 9002 | Prometheus (and Alertmanager's silences) | 8 |
-| `mcp-loki` | 9003 | Loki | 3 |
+| `mcp-loki` | 9003 | Loki | 4 |
 | `mcp-grafana` | 9004 | Grafana | 2 (3 with graphs on) |
 | `mcp-netmiko` | 9005 | automation API | 3 (8 with writes on) |
 | `mcp-assurance` | 9006 | automation API | 4 |
@@ -109,6 +109,42 @@ decides.
   `!` and `#` are separators; an IOS banner's text is not configuration.
 - **Read scope:** any authenticated caller, like `get_device_config`.
 - **Tests:** `automation/tests/test_configcheck.py` (no stack needed).
+
+## Who logged in: counted by code
+
+`audit_logins` on `mcp-loki` answers an access review's questions: who logged in
+over SSH, from where, how often, which logins failed, and which configuration
+changes were made. A model handed a few hundred raw log lines miscounts them: it
+groups some, misses others and takes one row's time for another's. Here code
+reads every line and the model quotes the result.
+
+- **With a device:** `logins` and `failed` (the totals), every failed login
+  (newest first, with its user, source and reason), successful logins grouped by
+  user and source address (`logins`, `first_utc`, `last_utc`), and the
+  configuration changes, each with its own user and address. Every row keeps its
+  log line, so a report can quote it.
+- **Without a device (the fleet):** `logins` and `failed` per device
+  (`by_device`) and the failed logins only: a fleet's day of logins, most of them
+  automation, does not belong in one answer.
+- **Lines, by vendor:** Cisco IOS `SEC_LOGIN` (`LOGIN_SUCCESS`, `LOGIN_FAILED`,
+  written with `login on-success log` and `login on-failure log`) and `CONFIG_I`;
+  Huawei VRP `SSH_USER_LOGIN` (`_FAIL`, `_FAIL_MULTI`) and `CMDRECORD`, leaving
+  out commands that change nothing (`display`, `screen-length`, `system-view`,
+  `quit`, `return`). The VRP fields follow Huawei's documented format: check them
+  against a line from your own release.
+- **Nothing dropped without a word:** a field a line does not hold reads `not in
+  the line`, never taken from another line; a known event that is not a login (an
+  IOS quiet-mode line) is in `other`; a line it cannot read is in `unparsed`, raw.
+- **Complete, or said so:** every page of lines is read, each line once, up to
+  10,000 a term, and the lines read are checked against the log store's own
+  count. `"complete": false` means the window held more: the totals then come
+  from that count and the rows from the newest lines. At most 50 failed logins
+  and 50 changes are returned; the rest are counted in `failed_logins_more` and
+  `changes_more`.
+- **Read scope:** any authenticated caller, like `search_device_logs`. Window at
+  most 24h.
+- **Tests:** `automation/tests/test_loginaudit.py` (no stack needed) and
+  `automation/tests/test_loginaudit_mcp.py` (the MCP image, a fake log store).
 
 ## Log times an AI can quote
 

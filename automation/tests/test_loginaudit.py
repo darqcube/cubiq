@@ -1,0 +1,146 @@
+"""loginaudit: a window's logins and changes counted by code. The traps first: every count, group and time exact,
+a missing field never filled from another line, nothing dropped without a word."""
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "mcp"))
+from loginaudit import NOT_IN_LINE, Change, Login, audit, parse_change, parse_login  # noqa: E402
+
+T0 = 1_766_400_000  # 2025-12-22 10:40:00 UTC
+
+OK = "%SEC_LOGIN-5-LOGIN_SUCCESS: Login Success [user: ops] [Source: 192.0.2.1] [localport: 22] at 10:40:00 UTC Mon Dec 22 2025"
+FAILED = ("%SEC_LOGIN-4-LOGIN_FAILED: Login failed [user: guest] [Source: 192.0.2.9] [localport: 22] "
+          "[Reason: Login Authentication Failed] at 10:41:00 UTC Mon Dec 22 2025")
+CHANGE = "%SYS-5-CONFIG_I: Configured from console by ops on vty0 (192.0.2.1)"
+VRP_OK = ("SSH/5/SSH_USER_LOGIN: The SSH user succeeded in logging in. (ServiceType=stelnet, UserName=netadmin, "
+          "UserAddress=192.0.2.20, LocalAddress=192.0.2.2, VpnInstanceName=)")
+VRP_FAIL = ("SSH/5/SSH_USER_LOGIN_FAIL: The SSH user failed to login. (ServiceType=stelnet, FailedReason=Invalid "
+            "password, UserName=netadmin, UserAddress=192.0.2.21, LocalAddress=192.0.2.2, VpnInstanceName=)")
+VRP_FAIL_MULTI = ("SSH/4/SSH_USER_LOGIN_FAIL_MULTI: The SSH user failed to login multiple times. (ServiceType=stelnet, "
+                  "FailedReason=Invalid password, UserName=root, UserAddress=192.0.2.22, FailedTimes=3)")
+VRP_CMD = ('SHELL/5/CMDRECORD: Record command information. (Task=vt0, Ip=192.0.2.20, VpnName=, User=netadmin, '
+           'AuthenticationMethod="Local-user", Command="interface GigabitEthernet0/0/2", Result=Success)')
+
+
+def entry(seconds: int, message: str, device: str = "switch1") -> dict:
+    return {"time": T0 + seconds, "time_utc": "ignored", "device": device, "severity": "info", "message": message}
+
+
+# --- the traps: counts, groups and times -------------------------------------------------------------------------
+
+def test_every_login_is_counted_and_grouped_exactly() -> None:
+    """The miscount this module replaces: 18 logins from one user and address, 2 from another, 1 failed."""
+    lines = [entry(60 * i, OK) for i in range(18)]
+    lines += [entry(5, OK.replace("192.0.2.1", "192.0.2.90")), entry(900, OK.replace("192.0.2.1", "192.0.2.90"))]
+    lines.append(entry(3000, FAILED))
+    result = audit(lines, [])
+    assert (result["logins"], result["failed"], result["devices"]) == (21, 1, 1)
+    assert [(r["source"], r["logins"]) for r in result["successful_logins"]] == [("192.0.2.1", 18), ("192.0.2.90", 2)]
+    first = result["successful_logins"][0]
+    assert (first["first_utc"], first["last_utc"]) == ("2025-12-22 10:40:00 UTC", "2025-12-22 10:57:00 UTC")
+    other = result["successful_logins"][1]
+    assert (other["first_utc"], other["last_utc"]) == ("2025-12-22 10:40:05 UTC", "2025-12-22 10:55:00 UTC")
+
+
+def test_a_group_is_one_device_user_and_source() -> None:
+    lines = [entry(0, OK), entry(1, OK, device="switch2"), entry(2, OK.replace("user: ops", "user: audit"))]
+    rows = audit(lines, [])["successful_logins"]
+    assert sorted((r["device"], r["user"], r["source"], r["logins"]) for r in rows) == [
+        ("switch1", "audit", "192.0.2.1", 1), ("switch1", "ops", "192.0.2.1", 1), ("switch2", "ops", "192.0.2.1", 1)]
+    assert audit(lines, [])["devices"] == 2
+
+
+def test_failed_logins_and_changes_are_newest_first_each_with_its_own_line() -> None:
+    failed = [entry(10, FAILED), entry(30, FAILED.replace("guest", "root")), entry(20, FAILED.replace("guest", "x"))]
+    changes = [entry(5, CHANGE), entry(50, CHANGE.replace("ops", "eng"))]
+    result = audit(failed, changes)
+    assert [r["user"] for r in result["failed_logins"]] == ["root", "x", "guest"]
+    assert result["failed_logins"][0]["line"] == FAILED.replace("guest", "root")
+    assert [r["user"] for r in result["changes"]] == ["eng", "ops"]
+    assert result["changes"][1]["time_utc"] == "2025-12-22 10:40:05 UTC"
+
+
+def test_the_time_comes_from_the_entry_seconds_never_its_text() -> None:
+    row = audit([entry(0, FAILED)], [])["failed_logins"][0]
+    assert row["time_utc"] == "2025-12-22 10:40:00 UTC"
+
+
+def test_no_lines_is_zero_everywhere() -> None:
+    assert audit([], []) == {"logins": 0, "failed": 0, "devices": 0, "failed_logins": [], "successful_logins": [],
+                             "changes": [], "other": [], "unparsed": []}
+
+
+# --- reading each line ---------------------------------------------------------------------------------------------
+
+def test_a_cisco_success_and_failure_with_its_reason() -> None:
+    assert parse_login(OK) == Login("succeeded", "ops", "192.0.2.1", NOT_IN_LINE)
+    assert parse_login(FAILED) == Login("failed", "guest", "192.0.2.9", "Login Authentication Failed")
+
+
+@pytest.mark.parametrize("line, expected", [
+    (VRP_OK, Login("succeeded", "netadmin", "192.0.2.20", NOT_IN_LINE)),
+    (VRP_FAIL, Login("failed", "netadmin", "192.0.2.21", "Invalid password")),
+    (VRP_FAIL_MULTI, Login("failed", "root", "192.0.2.22", "Invalid password")),
+])
+def test_huawei_success_fail_and_fail_multi(line: str, expected: Login) -> None:
+    assert parse_login(line) == expected
+
+
+def test_a_missing_field_is_not_in_the_line_never_borrowed() -> None:
+    no_source = "%SEC_LOGIN-4-LOGIN_FAILED: Login failed [user: guest] [localport: 22] at 10:41:00 UTC Mon Dec 22 2025"
+    assert parse_login(no_source) == Login("failed", "guest", NOT_IN_LINE, NOT_IN_LINE)
+    empty_user = OK.replace("[user: ops]", "[user: ]")
+    assert parse_login(empty_user).user == NOT_IN_LINE  # type: ignore[union-attr]
+    result = audit([entry(0, OK), entry(1, no_source)], [])
+    assert result["failed_logins"][0]["source"] == NOT_IN_LINE
+
+
+@pytest.mark.parametrize("line, expected", [
+    (CHANGE, Change("ops", "192.0.2.1", "vty0", NOT_IN_LINE)),
+    ("%SYS-5-CONFIG_I: Configured from console by console", Change("console", NOT_IN_LINE, NOT_IN_LINE, NOT_IN_LINE)),
+    ("%SYS-5-CONFIG_I: Configured from memory by ops on vty1", Change("ops", NOT_IN_LINE, "vty1", NOT_IN_LINE)),
+    (VRP_CMD, Change("netadmin", "192.0.2.20", "vt0", "interface GigabitEthernet0/0/2")),
+])
+def test_a_change_with_and_without_an_address(line: str, expected: Change) -> None:
+    assert parse_change(line) == expected
+
+
+@pytest.mark.parametrize("command", ["display current-configuration", "screen-length 0 temporary", "system-view",
+                                     "quit", "return"])
+def test_a_vrp_command_that_changes_nothing_is_not_a_change(command: str) -> None:
+    line = VRP_CMD.replace("interface GigabitEthernet0/0/2", command)
+    result = audit([], [entry(0, line)])
+    assert result["changes"] == [] and len(result["other"]) == 1 and result["unparsed"] == []
+
+
+# --- nothing dropped without a word --------------------------------------------------------------------------------
+
+def test_a_quiet_mode_line_is_other_never_a_login() -> None:
+    line = "%SEC_LOGIN-1-QUIET_MODE_ON: Still timeleft for watching failures is 60 secs"
+    result = audit([entry(0, line), entry(1, OK)], [])
+    assert result["logins"] == 1 and [r["line"] for r in result["other"]] == [line] and result["unparsed"] == []
+
+
+@pytest.mark.parametrize("line", [
+    "%SEC_LOGIN-5-SOMETHING_NEW: a later release's event",
+    "%SSH-5-SSH2_SESSION: SSH2 Session request from 192.0.2.1 (tty = 0) Succeeded",
+])
+def test_a_line_it_cannot_read_is_unparsed_raw_and_counts_nothing(line: str) -> None:
+    result = audit([entry(0, line)], [entry(1, "%SYS-5-CONFIG_SOMETHING: not a change line")])
+    assert result["logins"] == 0 and result["changes"] == []
+    assert sorted(r["line"] for r in result["unparsed"]) == sorted([line, "%SYS-5-CONFIG_SOMETHING: not a change line"])
+
+
+@pytest.mark.parametrize("bad", [
+    {"device": "switch1", "message": OK},
+    {"time": T0, "message": OK},
+    {"time": "soon", "device": "switch1", "message": OK},
+    {"time": T0, "device": "", "message": OK},
+])
+def test_a_malformed_entry_is_an_error_never_skipped(bad: dict) -> None:
+    with pytest.raises(ValueError):
+        audit([bad], [])

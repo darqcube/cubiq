@@ -8,6 +8,24 @@ Versions are git tags `vMAJOR.MINOR.PATCH` on `main`, newest first here.
 
 A platform that depends on a feature names the version it needs (for example: the execute scope needs 2.0.0 or later).
 
+## Unreleased
+
+**Who logged in, counted by code.** Backward compatible with 2.3.3: a connected platform needs nothing new unless it
+uses `audit_logins`.
+
+### Features
+- **`audit_logins` on mcp-loki: an access review's numbers, counted by code.** For one device: the totals, every
+  failed login with its reason, successful logins grouped by user and source address with their count and first and
+  last time, and the configuration changes with their own user and address. For the fleet: logins and failed per
+  device, and the failed logins only. Cisco IOS `SEC_LOGIN` and `CONFIG_I`, Huawei VRP `SSH_USER_LOGIN` and
+  `CMDRECORD` (Huawei's fields from its documented format). Every page read, each line once, checked against the log
+  store's count: `"complete": false` when a window holds more than one call reads. A model handed raw lines
+  miscounted them. Read scope; mcp-loki now lists 4 tools. Guide: `docs/install/08-mcp.md`. MINOR.
+
+### Upgrading from 2.3.3
+1. `git fetch --tags && git checkout v2.4.0`, then `make mcp-apply` (the MCP image gains the tool).
+2. Check: `make mcp-check` lists `audit_logins` on mcp-loki.
+
 ## 2.3.3 (2026-12-22)
 
 **IOS traceback lines filed under their device, and host preparation that never restarts a running Docker.**
