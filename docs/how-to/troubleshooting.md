@@ -169,8 +169,10 @@ late), the containers run without their ports, and nothing reports an error.
 make mcp-heal     # recreates only the servers without their port, then checks
 ```
 
-To have it happen by itself after every reboot, once, as root (it waits for
-Docker, then heals):
+To have it happen by itself after every reboot, once, as root, **from the
+checkout's folder** (the unit runs there). It waits for Docker, then heals; while
+a server still has no port it tries again, every minute or so, up to 5 times in
+10 minutes (an address that comes up late):
 
 ```bash
 sudo tee /etc/systemd/system/darqcube-mcp-heal.service >/dev/null <<EOF
@@ -178,6 +180,8 @@ sudo tee /etc/systemd/system/darqcube-mcp-heal.service >/dev/null <<EOF
 Description=Recreate MCP servers that started without their published port
 After=docker.service network-online.target
 Wants=network-online.target
+StartLimitIntervalSec=600
+StartLimitBurst=5
 
 [Service]
 Type=oneshot
@@ -185,12 +189,22 @@ User=$USER
 WorkingDirectory=$PWD
 ExecStartPre=/bin/sleep 30
 ExecStart=/usr/bin/python3 scripts/mcp-check.py --heal
+Restart=on-failure
+RestartSec=30
 
 [Install]
 WantedBy=multi-user.target
 EOF
 sudo systemctl daemon-reload && sudo systemctl enable darqcube-mcp-heal.service
+sudo systemctl start darqcube-mcp-heal.service   # a run now: it ends in status=0/SUCCESS
 ```
+
+**Moved or renamed the checkout? Install the unit again**, from the new folder:
+the unit keeps the folder it was installed from, and from a folder that is gone
+it fails at boot before it heals anything. `make mcp-check` on the stack host
+warns (`warn  darqcube-mcp-heal.service …`) when the unit is not installed, not
+enabled, runs in another folder, or has no retry. A warning, never a failure:
+the unit runs the same check itself.
 
 ## Everything looks healthy but nothing works
 

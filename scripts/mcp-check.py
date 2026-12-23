@@ -5,6 +5,9 @@
     python3 scripts/mcp-check.py --host 192.0.2.10 --token-file user.jwt   # from the ai-platform host
     python3 scripts/mcp-check.py --heal                # recreate servers running without their port, then check
 
+On the host that runs the servers it also checks the boot-time heal unit (a warning, never a failure: the unit
+runs this script itself, and a failure would make it retry for nothing).
+
 A real handshake per server — initialize, initialized, tools/list — so a pass
 means a client can actually use it. A healthy /healthz proves much less: the
 servers once answered it while refusing every MCP call with 421.
@@ -24,6 +27,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 SERVERS = [("infrahub", 9001), ("prometheus", 9002), ("loki", 9003), ("grafana", 9004),
            ("netmiko", 9005), ("assurance", 9006), ("pyats", 9007)]
+HEAL_UNIT = "darqcube-mcp-heal.service"
+HEAL_GUIDE = "docs/how-to/troubleshooting.md, 'MCP servers refuse connections after a reboot'"
 
 
 def env_value(key: str) -> str:
@@ -65,6 +70,44 @@ def unpublished(name: str) -> bool:
     rows = json.loads(text) if text.startswith("[") else [json.loads(l) for l in text.splitlines() if l.startswith("{")]
     return any(r.get("State") == "running" and not any(p.get("PublishedPort") for p in r.get("Publishers") or [])
                for r in rows)
+
+
+def runs_the_servers() -> bool:
+    """This host runs the MCP servers from this checkout: Docker Compose knows them here."""
+    try:
+        out = subprocess.run(["docker", "compose", "ps", "-a", "-q", "mcp-loki"], cwd=ROOT,
+                             capture_output=True, text=True, timeout=20)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return out.returncode == 0 and bool(out.stdout.strip())
+
+
+def unit_properties(unit: str) -> dict[str, str] | None:
+    """The unit's settings as systemd applies them (drop-ins included); None on a host without systemd."""
+    try:
+        out = subprocess.run(["systemctl", "show", unit, "-p", "LoadState", "-p", "UnitFileState",
+                              "-p", "WorkingDirectory", "-p", "Restart"], capture_output=True, text=True, timeout=20)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if out.returncode != 0:
+        return None
+    return dict(line.split("=", 1) for line in out.stdout.splitlines() if "=" in line)
+
+
+def heal_unit_problem(props: dict[str, str], root: Path) -> str | None:
+    """What keeps the boot-time heal unit from healing after a reboot, or None. A unit installed from a checkout that
+    later moved fails at boot without a word, and the next reboot leaves every server without its port."""
+    if props.get("LoadState") != "loaded":
+        return f"{HEAL_UNIT} is not installed: a reboot can leave the servers without their ports; install it"
+    if props.get("UnitFileState") != "enabled":
+        return f"{HEAL_UNIT} is installed but not enabled: it does not run at boot; enable it"
+    folder = props.get("WorkingDirectory", "")
+    if not folder or Path(folder).resolve() != root.resolve():
+        return (f"{HEAL_UNIT} runs in {folder or 'no folder'}, not in this checkout ({root}): it fails at boot; "
+                "install it again from here")
+    if props.get("Restart") != "on-failure":
+        return f"{HEAL_UNIT} heals once, without a retry: install it again"
+    return None
 
 
 def check(host: str, name: str, port: int, token: str) -> tuple[bool, str]:
@@ -116,6 +159,10 @@ def main() -> int:
         passed, detail = check(args.host, name, port, token)
         failed += not passed
         print(f"{'ok  ' if passed else 'FAIL'}  mcp-{name:<11} :{port}  {detail}")
+    props = unit_properties(HEAL_UNIT) if runs_the_servers() else None
+    problem = heal_unit_problem(props, ROOT) if props is not None else None
+    if problem:
+        print(f"warn  {problem} ({HEAL_GUIDE})")
     return 1 if failed else 0
 
 

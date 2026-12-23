@@ -10,7 +10,8 @@ A platform that depends on a feature names the version it needs (for example: th
 
 ## Unreleased
 
-**The login audit writes its own answer.** Backward compatible with 2.4.0: every field stays; three are added.
+**The login audit writes its own answer, and the MCP servers come back after a reboot.** Backward compatible with
+2.4.0: every field stays; three are added.
 
 ### Features
 - **`audit_logins` returns `summary` and `notes`.** `summary` is the answer's first line, the totals in one sentence
@@ -25,9 +26,20 @@ A platform that depends on a feature names the version it needs (for example: th
   from the rows once left a table's rows out; now it copies them. `summary`, `tables` and `notes` come first in the
   result. MINOR.
 
+### Fixes
+- **`make mcp-check` warns when the boot-time heal unit cannot heal** (`darqcube-mcp-heal.service`): not installed,
+  not enabled, installed from another folder, or without a retry. A unit installed from a checkout that later moved
+  failed at boot before it ran, and a reboot left every MCP server without its published port. A warning, never a
+  failure: the unit runs the same check. PATCH.
+- **The documented heal unit retries** (`Restart=on-failure`, up to 5 times in 10 minutes) when the host's address
+  comes up later than its first try, and the guide says to install it again after moving the checkout
+  ([troubleshooting](docs/how-to/troubleshooting.md#mcp-servers-refuse-connections-after-a-reboot)). PATCH.
+
 ### Upgrading from 2.4.0
 1. `git fetch --tags && git checkout v2.5.0`, then `make mcp-apply` (the MCP image).
 2. Check: `audit_logins` answers with `summary`, `tables` and `notes` (for example from your platform).
+3. On the stack host, `make mcp-check`: a `warn  darqcube-mcp-heal.service …` line means the unit would not heal
+   after a reboot. Install it again as the guide shows (as root, from the checkout's folder).
 
 ## 2.4.0 (2026-12-22)
 
