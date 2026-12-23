@@ -8,7 +8,7 @@ Versions are git tags `vMAJOR.MINOR.PATCH` on `main`, newest first here.
 
 A platform that depends on a feature names the version it needs (for example: the execute scope needs 2.0.0 or later).
 
-## Unreleased
+## 2.5.0 (2026-12-23)
 
 **The login audit writes its own answer, and the MCP servers come back after a reboot.** Backward compatible with
 2.4.0: every field stays; three are added.
