@@ -1,0 +1,27 @@
+# Rule unit tests for intended tunnel overlays (overlay:end:up in rules/recording.yml).
+#   docker run --rm -v "$PWD/observability/prometheus:/p:ro" --entrypoint promtool prom/prometheus test rules /p/tests/overlays.test.yml
+# Also run by automation/tests/test_render.py when Docker is available.
+rule_files: [../rules/recording.yml]
+evaluation_interval: 30s
+tests:
+  - interval: 30s
+    input_series:
+      # dmvpn-hq: hub router1 Tu0, spokes router2 Tu1 and router3 Tu1; router2's tunnel goes down at 5m,
+      # router3's tunnel never reported
+      - {series: 'intent_overlay_end_present{device="router1",ifName="Tu0",source_port="Gi0/1",overlay="dmvpn-hq",side="hub",purpose="datacenter"}', values: '1x40'}
+      - {series: 'intent_overlay_end_present{device="router2",ifName="Tu1",source_port="Gi0/2",overlay="dmvpn-hq",side="spoke",purpose="datacenter"}', values: '1x40'}
+      - {series: 'intent_overlay_end_present{device="router3",ifName="Tu1",source_port="Gi0/2",overlay="dmvpn-hq",side="spoke",purpose="datacenter"}', values: '1x40'}
+      - {series: 'interface_oper_status{device="router1",ifName="Tu0"}', values: '1x40'}
+      - {series: 'interface_oper_status{device="router2",ifName="Tu1"}', values: '1x10 2x30'}
+    promql_expr_test:
+      - expr: overlay:end:up
+        eval_time: 2m
+        exp_samples:
+          - {labels: 'overlay:end:up{device="router1",ifName="Tu0",source_port="Gi0/1",overlay="dmvpn-hq",side="hub",purpose="datacenter"}', value: 1}
+          - {labels: 'overlay:end:up{device="router2",ifName="Tu1",source_port="Gi0/2",overlay="dmvpn-hq",side="spoke",purpose="datacenter"}', value: 1}
+          - {labels: 'overlay:end:up{device="router3",ifName="Tu1",source_port="Gi0/2",overlay="dmvpn-hq",side="spoke",purpose="datacenter"}', value: 0}
+      # router2's tunnel down: its end is 0, and still is long after
+      - expr: overlay:end:up{device="router2"}
+        eval_time: 19m
+        exp_samples:
+          - {labels: 'overlay:end:up{device="router2",ifName="Tu1",source_port="Gi0/2",overlay="dmvpn-hq",side="spoke",purpose="datacenter"}', value: 0}

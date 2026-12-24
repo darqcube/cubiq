@@ -56,7 +56,7 @@ class Device:
         self.site = Rel(site)
 
 
-def load_renderer(monkeypatch, devices, out_dir, services=(), cables=()):
+def load_renderer(monkeypatch, devices, out_dir, services=(), cables=(), overlay_ends=()):
     """Import render-inventory.py with the SDK replaced by a stub."""
     sdk = types.ModuleType("infrahub_sdk")
 
@@ -65,7 +65,8 @@ def load_renderer(monkeypatch, devices, out_dir, services=(), cables=()):
             pass
 
         def filters(self, **kw):
-            return {"NetworkService": list(services), "NetworkCable": list(cables)}.get(kw.get("kind"), devices)
+            return {"NetworkService": list(services), "NetworkCable": list(cables),
+                    "NetworkOverlayEnd": list(overlay_ends)}.get(kw.get("kind"), devices)
 
     sdk.InfrahubClientSync = StubClient
     sdk.Config = lambda **kw: None
@@ -768,7 +769,7 @@ def test_intent_lists_every_rendered_device_with_its_labels(monkeypatch, tmp_pat
     labels are the identity table's, so it joins the metrics on device."""
     mod = load_renderer(monkeypatch, THREE, tmp_path)
     assert mod.main() == 0
-    lines = (tmp_path / "intent.influx").read_text().splitlines()
+    lines = [l for l in (tmp_path / "intent.influx").read_text().splitlines() if l.startswith("intent_device,")]
     assert len(lines) == 3
     router1 = next(l for l in lines if l.startswith("intent_device,device=router1,"))
     assert router1 == "intent_device,device=router1,site=hq,role=core,platform=ios_xe,telemetry=snmp present=1i,rank=1i"  # rank is name order: mt-01 comes first
@@ -821,9 +822,113 @@ def test_no_cables_modelled_renders_no_links(monkeypatch, tmp_path):
     assert "intent_link" not in (tmp_path / "intent.influx").read_text()
 
 
-def test_cable_rules_behave():
-    """promtool unit test (observability/prometheus/tests/cables.test.yml): each cable end takes its port's state, a
-    port never reported is down, and a cable down long ago is still down (LLDP forgets after 30 minutes)."""
+class Overlay:
+    """Stands in for a NetworkOverlay node."""
+
+    def __init__(self, name, purpose="datacenter", status="active"):
+        self.name, self.purpose, self.status = Attr(name), Attr(purpose), Attr(status)
+
+
+class OverlayEnd:
+    """Stands in for a NetworkOverlayEnd node: its overlay and device are relationships."""
+
+    def __init__(self, name, overlay, device, tunnel, source, side="spoke"):
+        self.name, self.side = Attr(name), Attr(side)
+        self.tunnel_interface, self.source_port = Attr(tunnel), Attr(source)
+        self.overlay = types.SimpleNamespace(peer=overlay)
+        self.device = Rel(device)
+
+
+def overlay_lines(tmp_path) -> list[str]:
+    return [l for l in (tmp_path / "intent.influx").read_text().splitlines() if l.startswith("intent_overlay_end,")]
+
+
+def test_intent_lists_each_end_of_every_active_overlay(monkeypatch, tmp_path):
+    """intent_overlay_end_present: one series per end, on its own device, keyed by the tunnel's ifName so it joins the
+    interface metrics; the source port, hub or spoke, and the overlay's purpose are labels."""
+    hq, old = Overlay("dmvpn-hq"), Overlay("dmvpn-old", status="decommissioned")
+    ends = [OverlayEnd("router1-tu0", hq, "router1", "Tu0", "Gi0/1", side="hub"),
+            OverlayEnd("mt-01-gre1", hq, "mt-01", "gre1", "ether1"),
+            OverlayEnd("router1-tu9", old, "router1", "Tu9", "Gi0/2", side="hub")]
+    mod = load_renderer(monkeypatch, THREE, tmp_path, overlay_ends=ends)
+    assert mod.main() == 0
+    assert overlay_lines(tmp_path) == [
+        "intent_overlay_end,device=mt-01,ifName=gre1,source_port=ether1,overlay=dmvpn-hq,side=spoke,purpose=datacenter present=1i",
+        "intent_overlay_end,device=router1,ifName=Tu0,source_port=Gi0/1,overlay=dmvpn-hq,side=hub,purpose=datacenter present=1i",
+    ]   # decommissioned: none
+
+
+def test_an_overlay_without_a_hub_is_not_rendered(monkeypatch, tmp_path, capsys):
+    hq = Overlay("dmvpn-hq")
+    ends = [OverlayEnd("mt-01-gre1", hq, "mt-01", "gre1", "ether1")]
+    mod = load_renderer(monkeypatch, THREE, tmp_path, overlay_ends=ends)
+    assert mod.main() == 0
+    assert overlay_lines(tmp_path) == []
+    assert "overlay dmvpn-hq: no hub end — not rendered" in capsys.readouterr().err
+
+
+def test_an_overlay_with_an_incomplete_end_is_not_rendered_at_all(monkeypatch, tmp_path, capsys):
+    """Whole or not at all: drawing the hub without the spoke that lacks its source port would show half a design."""
+    hq = Overlay("dmvpn-hq")
+    ends = [OverlayEnd("router1-tu0", hq, "router1", "Tu0", "Gi0/1", side="hub"),
+            OverlayEnd("mt-01-gre1", hq, "mt-01", "gre1", None)]
+    mod = load_renderer(monkeypatch, THREE, tmp_path, overlay_ends=ends)
+    assert mod.main() == 0
+    assert overlay_lines(tmp_path) == []
+    assert "end mt-01-gre1 lacks a device, tunnel interface or source port — not rendered" in capsys.readouterr().err
+
+
+def test_one_tunnel_interface_in_two_ends_is_not_rendered(monkeypatch, tmp_path, capsys):
+    hq = Overlay("dmvpn-hq")
+    ends = [OverlayEnd("router1-tu0", hq, "router1", "Tu0", "Gi0/1", side="hub"),
+            OverlayEnd("router1-tu0-again", hq, "router1", "Tu0", "Gi0/2")]
+    mod = load_renderer(monkeypatch, THREE, tmp_path, overlay_ends=ends)
+    assert mod.main() == 0
+    assert overlay_lines(tmp_path) == []
+    assert "router1 Tu0 is in two ends" in capsys.readouterr().err
+
+
+def test_an_end_on_a_device_not_rendered_is_left_out_with_a_warning(monkeypatch, tmp_path, capsys):
+    hq = Overlay("dmvpn-hq")
+    ends = [OverlayEnd("router1-tu0", hq, "router1", "Tu0", "Gi0/1", side="hub"),
+            OverlayEnd("x9-tu1", hq, "x9", "Tu1", "Gi0/2")]
+    mod = load_renderer(monkeypatch, THREE, tmp_path, overlay_ends=ends)
+    assert mod.main() == 0
+    assert [l.split(",")[1] for l in overlay_lines(tmp_path)] == ["device=router1"]
+    assert "overlay dmvpn-hq: x9 is not rendered — its end Tu1 left out" in capsys.readouterr().err
+
+
+def test_no_overlays_modelled_renders_none(monkeypatch, tmp_path):
+    mod = load_renderer(monkeypatch, THREE, tmp_path)
+    assert mod.main() == 0
+    assert overlay_lines(tmp_path) == []
+
+
+def test_the_intent_copy_says_when_it_was_made(monkeypatch, tmp_path):
+    """Telegraf re-reads intent.influx every 30 s, so an old copy would look current: the render writes its own time."""
+    mod = load_renderer(monkeypatch, THREE, tmp_path)
+    monkeypatch.setattr(mod.time, "time", lambda: 1_766_570_000.7)
+    assert mod.main() == 0
+    assert "intent_render timestamp_seconds=1766570000i" in (tmp_path / "intent.influx").read_text().splitlines()
+
+
+def test_schema_overlay_fields_match_the_renderer():
+    """The renderer reads these names: a rename in the schema alone would render no overlays and say nothing."""
+    nodes = {n["name"]: n for n in yaml.safe_load((ROOT / "source-of-truth/schema/darqcube.yml").read_text())["nodes"]}
+    end = {a["name"]: a for a in nodes["OverlayEnd"]["attributes"]}
+    assert {"tunnel_interface", "source_port", "side"} <= set(end)
+    assert [c["name"] for c in end["side"]["choices"]] == ["hub", "spoke"]
+    assert not end["tunnel_interface"].get("optional") and not end["source_port"].get("optional")
+    assert {r["name"]: r["peer"] for r in nodes["OverlayEnd"]["relationships"]} == {
+        "overlay": "NetworkOverlay", "device": "NetworkDevice"}
+    overlay = {a["name"] for a in nodes["Overlay"]["attributes"]}
+    assert {"purpose", "status"} <= overlay
+
+
+@pytest.mark.parametrize("rules_test", ["cables.test.yml", "overlays.test.yml"])
+def test_intent_rules_behave(rules_test):
+    """promtool unit tests (observability/prometheus/tests/): each cable end, and each overlay end, takes its port's
+    state, a port never reported is down, and one down long ago is still down (LLDP forgets after 30 minutes)."""
     import shutil
     import subprocess
     if not shutil.which("docker"):
@@ -831,7 +936,7 @@ def test_cable_rules_behave():
     version = re.search(r"^PROMETHEUS_VERSION=(\S+)", (ROOT / ".env.example").read_text(), re.M)
     image = f"prom/prometheus:{version.group(1)}" if version else "prom/prometheus"
     r = subprocess.run(["docker", "run", "--rm", "-v", f"{ROOT / 'observability/prometheus'}:/p:ro",
-                        "--entrypoint", "promtool", image, "test", "rules", "/p/tests/cables.test.yml"],
+                        "--entrypoint", "promtool", image, "test", "rules", f"/p/tests/{rules_test}"],
                        capture_output=True, text=True, timeout=180)
     assert r.returncode == 0, r.stdout + r.stderr
 
@@ -916,7 +1021,7 @@ def test_intent_rank_follows_name_order(monkeypatch, tmp_path):
     strings, so the rank must be name order."""
     mod = load_renderer(monkeypatch, THREE, tmp_path)
     assert mod.main() == 0
-    lines = (tmp_path / "intent.influx").read_text().splitlines()
+    lines = [l for l in (tmp_path / "intent.influx").read_text().splitlines() if l.startswith("intent_device,")]
     names = [re.search(r"device=([^,]+)", l).group(1) for l in lines]
     ranks = [int(re.search(r"rank=(\d+)i", l).group(1)) for l in lines]
     assert names == sorted(names) and ranks == list(range(len(lines)))

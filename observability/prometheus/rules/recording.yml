@@ -243,3 +243,13 @@ groups:
         expr: count(count by (cable) (intent_link_present)) or vector(0)
       - record: network:cables_down:count
         expr: count(count by (cable) (cable:end:up == 0)) or vector(0)
+      # Tunnel overlays Infrahub says exist (make render writes intent_overlay_end_present,
+      # one series per end): each end's tunnel interface state, 1 up, 0 down or not
+      # reporting. Like cable:end:up, an intended end never ages out.
+      - record: overlay:end:up
+        expr: >-
+          max by (device, ifName, source_port, overlay, side, purpose) (
+            intent_overlay_end_present
+              * on (device, ifName) group_left () max by (device, ifName) (interface_oper_status == bool 1)
+            or intent_overlay_end_present * 0
+          )

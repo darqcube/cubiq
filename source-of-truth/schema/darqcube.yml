@@ -288,6 +288,97 @@ nodes:
         kind: Attribute
 
   # -------------------------------------------------------------------------
+  # Tunnel overlays (DMVPN, GRE, IPsec VTI): hub ends and spoke ends, each one
+  # device's tunnel interface and the port it is sourced from. Optional: a
+  # deployment that models none is unaffected. Entered in the Infrahub UI, not
+  # seeded. `make render` writes one intent_overlay_end series per end of each
+  # active overlay; the source port's cable says which provider it rides on.
+  # -------------------------------------------------------------------------
+  - name: Overlay
+    namespace: Network
+    label: Overlay
+    description: A tunnel overlay - its hub and spoke ends, e.g. one DMVPN network.
+    default_filter: name__value
+    display_labels: [name__value]
+    order_by: [name__value]
+    uniqueness_constraints:
+      - [name__value]
+    attributes:
+      - name: name
+        kind: Text
+        unique: true
+        description: Unique overlay name, e.g. dmvpn-hq.
+      - name: purpose
+        kind: Dropdown
+        default_value: datacenter
+        description: Where the overlay carries traffic to.
+        choices:
+          - name: datacenter
+            label: Data centre
+          - name: disaster_recovery
+            label: Disaster recovery
+          - name: other
+            label: Other
+      - name: status
+        kind: Dropdown
+        default_value: active
+        description: Lifecycle state. Only active overlays are expected to be up.
+        choices:
+          - name: active
+          - name: planned
+          - name: decommissioned
+      - name: description
+        kind: Text
+        optional: true
+    relationships:
+      - name: ends
+        peer: NetworkOverlayEnd
+        optional: true
+        cardinality: many
+        kind: Component
+
+  - name: OverlayEnd
+    namespace: Network
+    label: Overlay end
+    description: One device's tunnel interface in an overlay - the port it is sourced from, and hub or spoke.
+    default_filter: name__value
+    display_labels: [name__value]
+    order_by: [name__value]
+    uniqueness_constraints:
+      - [name__value]
+    attributes:
+      - name: name
+        kind: Text
+        unique: true
+        description: Unique end name, e.g. router1-tu1.
+      - name: tunnel_interface
+        kind: Text
+        description: The tunnel interface as the device reports it (ifName), e.g. Tu1.
+      - name: source_port
+        kind: Text
+        description: The port the tunnel is sourced from, as the device reports it (ifName), e.g. Gi0/1.
+      - name: side
+        kind: Dropdown
+        default_value: spoke
+        description: Whether this end is the overlay's hub or one of its spokes.
+        choices:
+          - name: hub
+            label: Hub
+          - name: spoke
+            label: Spoke
+    relationships:
+      - name: overlay
+        peer: NetworkOverlay
+        optional: false
+        cardinality: one
+        kind: Attribute
+      - name: device
+        peer: NetworkDevice
+        optional: false
+        cardinality: one
+        kind: Attribute
+
+  # -------------------------------------------------------------------------
   # What the network serves. Optional: a deployment that models only devices
   # is unaffected. Seeded from source-of-truth/devices/*.yml like devices —
   # see docs/how-to/model-applications.md.

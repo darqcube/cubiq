@@ -344,6 +344,22 @@ neighbour 30 minutes after losing it; a cable in Infrahub is what SHOULD be
 there, so a link down for hours, one that never came up, or one to a device
 that runs no LLDP (a provider's) is still known.
 
+Tunnel overlays too, entered in the Infrahub UI. A `NetworkOverlay` (a DMVPN
+network, a pair of GRE tunnels) has `NetworkOverlayEnd`s: one device's tunnel
+interface, the port it is sourced from, and whether it is the hub or a spoke.
+Each end of an active overlay becomes one `intent_overlay_end` series on its
+own device (`ifName` is the tunnel interface, so it joins the interface
+metrics; `source_port`, `side`, `overlay` and `purpose` are labels), and the
+rule `overlay:end:up` gives it the tunnel's state. The source port's cable
+says which provider the tunnel rides on. An overlay is rendered whole or not
+at all: one with no hub, or an end missing a port, is a render warning. The
+BGP-derived tunnel links (below) are what the routers see now; an overlay is
+what SHOULD be there.
+
+Every render also writes `intent_render_timestamp_seconds`, when it ran.
+Telegraf re-reads `intent.influx` every 30 s, so without it a copy rendered
+weeks ago would look as current as one rendered now.
+
 **The network map.** The Network Map dashboard is drawn, not guessed: a
 drawing in `source-of-truth/map/` (nodes, positions, which interface each
 link uses) becomes a Weathermap panel at `make render`, and each link shows

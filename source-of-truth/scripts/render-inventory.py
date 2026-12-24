@@ -13,8 +13,10 @@ Writes: /generated/
     netflow-dedicated.conf one NetFlow listener per device with flow_port set
     intent.conf + intent.influx  one intent_device series per active device —
                            what SHOULD be reporting, so dashboards and alerts can
-                           name a device that is in Infrahub but silent — and one
-                           intent_link series per end of each active cable
+                           name a device that is in Infrahub but silent — one
+                           intent_link series per end of each active cable, one
+                           intent_overlay_end series per end of each active tunnel
+                           overlay, and intent_render: when this render ran
     services-dst.json      server ip:port/proto -> application (flow requests)
     services-src.json      the same, keyed for flow replies
     netflow-applications.conf  the lookups that apply them — only when services exist
@@ -31,6 +33,7 @@ import json
 import os
 import re
 import sys
+import time
 import urllib.error
 import urllib.request
 from collections import defaultdict
@@ -245,6 +248,64 @@ def cable_ends(cables, rendered: set[str]) -> tuple[list[dict], list[str]]:
     return ends, warnings
 
 
+def fetch_overlay_ends(client) -> list:
+    """Overlay ends with their overlay and device resolved. Optional like cables: none modelled,
+    or an Infrahub without the kind, means no intent_overlay_end series."""
+    try:
+        return client.filters(kind="NetworkOverlayEnd", branch=BRANCH,
+                              prefetch_relationships=True, populate_store=True)
+    except Exception as exc:  # SchemaNotFoundError, or an older schema
+        print(f"   (no overlays: {exc})", file=sys.stderr)
+        return []
+
+
+def overlay_ends(ends, rendered: set[str]) -> tuple[list[dict], list[str]]:
+    """One record per end of each active overlay: the device's tunnel interface (ifName, so it joins
+    the interface metrics), the port it is sourced from, hub or spoke, and the overlay's purpose.
+
+    An overlay is rendered whole or not at all: one with no hub end, an end missing its device, tunnel
+    interface or source port, or one tunnel interface in two ends is warned about and left out, so no
+    consumer draws half an overlay. An end on a device that is not rendered is left out, with a warning.
+    """
+    by_overlay: dict[str, list] = defaultdict(list)
+    purpose: dict[str, str] = {}
+    for end in ends:
+        overlay = end.overlay.peer if end.overlay else None
+        if overlay is None:
+            continue   # the schema requires one: an end without it is not part of any design
+        name = overlay.name.value
+        if (getattr(overlay.status, "value", "active") or "active") != "active":
+            continue
+        purpose[name] = getattr(overlay.purpose, "value", None) or "other"
+        by_overlay[name].append(end)
+
+    records, warnings = [], []
+    for name in sorted(by_overlay):
+        rows, problems = [], []
+        for end in by_overlay[name]:
+            device = end.device.peer.name.value if end.device else None
+            tunnel = getattr(end.tunnel_interface, "value", None)
+            source = getattr(end.source_port, "value", None)
+            if not device or not tunnel or not source:
+                problems.append(f"end {end.name.value} lacks a device, tunnel interface or source port")
+                continue
+            rows.append({"device": device, "ifName": tunnel, "source_port": source, "overlay": name,
+                         "side": getattr(end.side, "value", None) or "spoke", "purpose": purpose[name]})
+        if not any(r["side"] == "hub" for r in rows):
+            problems.append("no hub end")
+        keys = [(r["device"], r["ifName"]) for r in rows]
+        problems += [f"{d} {i} is in two ends" for d, i in sorted({k for k in keys if keys.count(k) > 1})]
+        if problems:
+            warnings.append(f"overlay {name}: {'; '.join(problems)} — not rendered")
+            continue
+        for r in rows:
+            if r["device"] in rendered:
+                records.append(r)
+            else:
+                warnings.append(f"overlay {name}: {r['device']} is not rendered — its end {r['ifName']} left out")
+    return records, warnings
+
+
 def service_tables(services) -> tuple[dict, dict, list[str]]:
     """ip:port/proto -> {application, criticality}, once per flow direction.
 
@@ -432,6 +493,7 @@ def main() -> int:
     snmp_targets: dict[str, list] = defaultdict(list)
     gnmi_targets: list[str] = []
     intended: list[dict] = []
+    tunnels: list[dict] = []
     flow_ports: dict[int, str] = {}
     warnings: list[str] = []
 
@@ -599,8 +661,11 @@ def main() -> int:
     if intended:
         def esc(v: str) -> str:   # influx line protocol tag-value escaping
             return str(v).replace("\\", "\\\\").replace(",", "\\,").replace("=", "\\=").replace(" ", "\\ ")
-        ends, cable_warnings = cable_ends(fetch_cables(client), {r["device"] for r in intended})
+        rendered = {r["device"] for r in intended}
+        ends, cable_warnings = cable_ends(fetch_cables(client), rendered)
         warnings.extend(cable_warnings)
+        tunnels, overlay_warnings = overlay_ends(fetch_overlay_ends(client), rendered)
+        warnings.extend(overlay_warnings)
         path = os.path.join(OUT_DIR, "intent.influx")
         with open(path, "w") as fh:
             # rank: the device's position in name order. PromQL cannot compare
@@ -612,6 +677,14 @@ def main() -> int:
             for rec in sorted(ends, key=lambda r: (r["device"], r["ifName"])):
                 tags = ",".join(f"{k}={esc(rec[k])}" for k in ("device", "ifName", "neighbor", "neighbor_port", "cable"))
                 fh.write(f"intent_link,{tags} present=1i\n")
+            # intent_overlay_end_present: each end of each active overlay, on its own device.
+            for rec in sorted(tunnels, key=lambda r: (r["overlay"], r["device"], r["ifName"])):
+                tags = ",".join(f"{k}={esc(rec[k])}" for k in ("device", "ifName", "source_port", "overlay", "side",
+                                                               "purpose"))
+                fh.write(f"intent_overlay_end,{tags} present=1i\n")
+            # When this copy of Infrahub was made: Telegraf re-reads this file every 30 s, so without it an old
+            # copy would look as current as a new one.
+            fh.write(f"intent_render timestamp_seconds={int(time.time())}i\n")
         _readable(path)
         written.append("intent.influx")
         write("intent.conf",
@@ -676,6 +749,8 @@ def main() -> int:
     if services_dst:
         apps = len({v["application"] for v in services_dst.values()})
         print(f"    flow  {'apps':10} {len(services_dst)} service endpoint(s), {apps} application(s)")
+    if tunnels:
+        print(f"    intent {'overlays':9} {len({t['overlay'] for t in tunnels})} overlay(s), {len(tunnels)} end(s)")
 
     if warnings:
         print("\n!! warnings:", file=sys.stderr)

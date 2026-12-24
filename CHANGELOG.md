@@ -8,6 +8,22 @@ Versions are git tags `vMAJOR.MINOR.PATCH` on `main`, newest first here.
 
 A platform that depends on a feature names the version it needs (for example: the execute scope needs 2.0.0 or later).
 
+## Unreleased
+
+**Tunnel overlays in the source of truth, and an intent copy that says when it was made.** Backward compatible with
+2.5.0: two schema kinds and three series are added; nothing is removed. Run `make schema`, then `make render`.
+
+### Features
+- **Tunnel overlays in Infrahub.** `NetworkOverlay` (name, `purpose`: datacenter, disaster_recovery or other,
+  `status`) and `NetworkOverlayEnd` (its overlay, a device, `tunnel_interface` and `source_port` as the device reports
+  them, `side`: hub or spoke). Entered in the Infrahub UI; `make seed` has no section for them. MINOR.
+- **`intent_overlay_end_present`**: one series per end of each active overlay (`device`, `ifName`, `source_port`,
+  `overlay`, `side`, `purpose`), and the recording rule `overlay:end:up`, each end's tunnel state. An overlay with no hub
+  end, an end missing a port, or one tunnel interface in two ends is a render warning, and the overlay is left out
+  whole. MINOR.
+- **`intent_render_timestamp_seconds`**: when the render ran. `intent.influx` is re-read every 30 s, so an old copy
+  looked as current as a new one. MINOR.
+
 ## 2.5.0 (2026-12-23)
 
 **The login audit writes its own answer, and the MCP servers come back after a reboot.** Backward compatible with
