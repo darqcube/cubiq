@@ -8,7 +8,7 @@ Versions are git tags `vMAJOR.MINOR.PATCH` on `main`, newest first here.
 
 A platform that depends on a feature names the version it needs (for example: the execute scope needs 2.0.0 or later).
 
-## Unreleased
+## 2.6.0 (2026-12-24)
 
 **Tunnel overlays in the source of truth, and an intent copy that says when it was made.** Backward compatible with
 2.5.0: two schema kinds and three series are added; nothing is removed. Run `make schema`, then `make render`.
